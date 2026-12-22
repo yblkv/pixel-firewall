@@ -1,0 +1,52 @@
+{
+  "name": "pixel-firewall",
+  "version": "0.1.0",
+  "description": "X-ray for web pages and screenshots: reveals text that humans cannot see but AI agents read.",
+  "type": "module",
+  "license": "MIT",
+  "author": "yblkv",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yblkv/pixel-firewall.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yblkv/pixel-firewall/issues"
+  },
+  "homepage": "https://github.com/yblkv/pixel-firewall#readme",
+  "keywords": [
+    "prompt-injection",
+    "ai-agents",
+    "playwright",
+    "security",
+    "screenshot",
+    "ocr",
+    "wcag"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "bin": {
+    "pixel-firewall": "dist/cli/main.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "check": "npm run lint && npm run typecheck && npm run build && npm run test",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "commander": "^15.1.0"
+  }
+}
