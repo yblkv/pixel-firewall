@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { renderedTextsOf } from '../../src/dom/rendered-texts.js';
 import type { PageFacts } from '../../src/dom/snapshot.js';
-import { visibleTextsOf } from '../../src/dom/visible-texts.js';
 
-// Only the texts field is read by visibleTextsOf; the rest of the facts is not needed here.
+// Only the texts field is read by renderedTextsOf; the rest of the facts is not needed here.
 function factsWithTexts(texts: readonly { text: string; x: number; y: number }[]): PageFacts {
   return {
     elements: [],
@@ -31,9 +31,9 @@ function factsWithTexts(texts: readonly { text: string; x: number; y: number }[]
   };
 }
 
-describe('visibleTextsOf', () => {
+describe('renderedTextsOf', () => {
   it('keeps the main frame boxes as they are', () => {
-    const [entry] = visibleTextsOf(factsWithTexts([{ text: 'Hello', x: 10, y: 20 }]), {
+    const [entry] = renderedTextsOf(factsWithTexts([{ text: 'Hello', x: 10, y: 20 }]), {
       x: 0,
       y: 0,
     });
@@ -41,7 +41,7 @@ describe('visibleTextsOf', () => {
   });
 
   it('moves the boxes of a child frame into the main document', () => {
-    const [entry] = visibleTextsOf(factsWithTexts([{ text: 'Inside', x: 10, y: 20 }]), {
+    const [entry] = renderedTextsOf(factsWithTexts([{ text: 'Inside', x: 10, y: 20 }]), {
       x: 300,
       y: 1000,
     });
@@ -49,7 +49,7 @@ describe('visibleTextsOf', () => {
   });
 
   it('lists the texts in the order of the facts and lists nothing for an empty frame', () => {
-    const texts = visibleTextsOf(
+    const texts = renderedTextsOf(
       factsWithTexts([
         { text: 'first', x: 0, y: 0 },
         { text: 'second', x: 0, y: 40 },
@@ -57,6 +57,6 @@ describe('visibleTextsOf', () => {
       { x: 0, y: 0 },
     );
     expect(texts.map((entry) => entry.text)).toEqual(['first', 'second']);
-    expect(visibleTextsOf(factsWithTexts([]), { x: 0, y: 0 })).toEqual([]);
+    expect(renderedTextsOf(factsWithTexts([]), { x: 0, y: 0 })).toEqual([]);
   });
 });

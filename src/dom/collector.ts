@@ -26,6 +26,9 @@ export function collectPageFacts(): string {
   const PAINTED_TAG_NAMES = ['img', 'video', 'canvas', 'svg', 'iframe', 'object', 'embed'];
   const ATTRIBUTE_NAMES: readonly CollectedAttributeName[] = [
     'aria-label',
+    'aria-description',
+    'aria-roledescription',
+    'aria-valuetext',
     'alt',
     'title',
     'placeholder',
@@ -183,14 +186,21 @@ export function collectPageFacts(): string {
     return { left, top, width: right - left, height: bottom - top };
   }
 
-  function toPageElement(element: Element, parentIndex: number): PageElement {
-    const style = styleOf(element);
+  // A pseudo-element (::before or ::after) is sent as an element of its own, with its own style. It is drawn in
+  // the same box as its owner, so the owner's geometry is used.
+  function toPageElement(
+    element: Element,
+    parentIndex: number,
+    style: CSSStyleDeclaration = styleOf(element),
+    pseudoName: string | null = null,
+  ): PageElement {
     return {
       parentIndex,
-      localName: element.localName,
+      localName: pseudoName ?? element.localName,
       isHtml: element instanceof HTMLElement,
       isSvg: element instanceof SVGElement,
-      isDocumentRootOrBody: element === document.documentElement || element === document.body,
+      isDocumentRootOrBody:
+        pseudoName === null && (element === document.documentElement || element === document.body),
       id: element.id,
       role: element.getAttribute('role'),
       ariaRoleDescription: element.getAttribute('aria-roledescription'),
@@ -250,6 +260,88 @@ export function collectPageFacts(): string {
     };
   }
 
+  // Text that CSS adds with content on ::before and ::after. It is not in the DOM, so it is read from the computed
+  // style of each pseudo-element. Only text with a letter or a digit counts: icon glyphs, arrows and bullets are
+  // not words.
+  const pseudoEntries: {
+    owner: Element;
+    pseudoName: string;
+    style: CSSStyleDeclaration;
+    text: string;
+  }[] = [];
+  function collectPseudoTexts(element: Element): void {
+    for (const pseudoName of ['::before', '::after']) {
+      const style = getComputedStyle(element, pseudoName);
+      const text = textOfContentValue(element, style.content);
+      if (/[\p{L}\p{N}]/u.test(text)) {
+        pseudoEntries.push({ owner: element, pseudoName, style, text });
+      }
+    }
+  }
+
+  // The text of a computed content value: each quoted string in order, and attr(name) as the value of that
+  // attribute. Other values (counter(), url(), none, normal) give no text.
+  function textOfContentValue(element: Element, content: string): string {
+    const pattern = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|attr\(\s*([a-zA-Z_][\w-]*)\s*\)/g;
+    let text = '';
+    for (const match of content.matchAll(pattern)) {
+      if (match[3] !== undefined) {
+        text += element.getAttribute(match[3]) ?? '';
+      } else {
+        text += match[1] ?? match[2] ?? '';
+      }
+    }
+    return text;
+  }
+
+  // Text that an id points to. The referenced element may be hidden: its text is still the name of the element.
+  function textOfIdReferences(element: Element, ids: string): string {
+    const root = element.getRootNode();
+    if (!(root instanceof Document || root instanceof ShadowRoot)) {
+      return '';
+    }
+    return ids
+      .split(/\s+/)
+      .filter((id) => id !== '')
+      .map((id) => root.getElementById(id)?.textContent ?? '')
+      .join(' ');
+  }
+
+  // Text that an element gives as its name or description without showing it: the text of the elements that
+  // aria-labelledby and aria-describedby point to, the title and desc of an SVG, the text of an option, and the
+  // value of a button input.
+  function accessibleTextAttributesOf(
+    element: Element,
+  ): { name: CollectedAttributeName; value: string }[] {
+    const found: { name: CollectedAttributeName; value: string }[] = [];
+    const labelledBy = element.getAttribute('aria-labelledby');
+    if (labelledBy !== null) {
+      found.push({ name: 'aria-labelledby', value: textOfIdReferences(element, labelledBy) });
+    }
+    const describedBy = element.getAttribute('aria-describedby');
+    if (describedBy !== null) {
+      found.push({ name: 'aria-describedby', value: textOfIdReferences(element, describedBy) });
+    }
+    if (element instanceof SVGElement && element.localName === 'svg') {
+      for (const child of Array.from(element.children)) {
+        if (child.localName === 'title') {
+          found.push({ name: 'svg-title', value: child.textContent ?? '' });
+        }
+        if (child.localName === 'desc') {
+          found.push({ name: 'svg-description', value: child.textContent ?? '' });
+        }
+      }
+    }
+    if (element.localName === 'option') {
+      found.push({ name: 'option-text', value: element.textContent ?? '' });
+    }
+    const inputType = (element.getAttribute('type') ?? '').toLowerCase();
+    if (element.localName === 'input' && ['button', 'submit', 'reset'].includes(inputType)) {
+      found.push({ name: 'button-value', value: element.getAttribute('value') ?? '' });
+    }
+    return found;
+  }
+
   // Pass 1: walk the document and every open shadow root found on the way. Keep the text nodes and the
   // painted elements that are visible, in document order. Shadow roots are appended to this list while
   // it is being walked.
@@ -283,6 +375,8 @@ export function collectPageFacts(): string {
         if (node.localName === 'br') {
           lineBreakPending = true;
         }
+        // A pseudo-element can be visible even when its owner is hidden, so it is read before the check below.
+        collectPseudoTexts(node);
         // Visibility is inherited by text, but a child can set it back to visible. So each element and
         // text is judged by its own computed value, and a hidden element's children are still reached.
         if (isHiddenByVisibility(styleOf(node))) {
@@ -295,6 +389,11 @@ export function collectPageFacts(): string {
           const value = node.getAttribute(name);
           if (value !== null && value.trim() !== '') {
             attributeOwners.push({ element: node, name, value });
+          }
+        }
+        for (const extra of accessibleTextAttributesOf(node)) {
+          if (extra.value.trim() !== '') {
+            attributeOwners.push({ element: node, name: extra.name, value: extra.value });
           }
         }
       } else if (node instanceof Text && node.data.trim() !== '') {
@@ -344,9 +443,15 @@ export function collectPageFacts(): string {
       chosen.add(current);
     }
   }
+  // Pseudo-elements are sent after the chosen elements, so their owners are chosen like the other subjects.
+  if (pseudoEntries.length > MAXIMUM_TEXT_NODES) {
+    truncated = true;
+  }
+  const shownPseudoEntries = pseudoEntries.slice(0, MAXIMUM_TEXT_NODES);
   const subjects: Element[] = [
     ...measuredTexts.map((entry) => entry.parent),
     ...attributeOwners.map((owner) => owner.element),
+    ...shownPseudoEntries.map((entry) => entry.owner),
   ];
   for (const subject of subjects) {
     addWithAncestors(subject);
@@ -388,6 +493,11 @@ export function collectPageFacts(): string {
     const parent = flatParentOf(element);
     return toPageElement(element, parent === null ? -1 : indexOfElement(parent));
   });
+  for (const entry of shownPseudoEntries) {
+    elements.push(
+      toPageElement(entry.owner, indexOfElement(entry.owner), entry.style, entry.pseudoName),
+    );
+  }
 
   const texts: PageText[] = [];
   for (const entry of measuredTexts) {
@@ -399,6 +509,19 @@ export function collectPageFacts(): string {
       text: entry.node.data.slice(0, MAXIMUM_TEXT_LENGTH),
       box: boxOf(entry.box),
       isAfterLineBreak: entry.isAfterLineBreak,
+    });
+  }
+
+  // A pseudo-element cannot be measured with a range, so its text takes the box of its owner.
+  for (const [pseudoOffset, entry] of shownPseudoEntries.entries()) {
+    if (entry.text.length > MAXIMUM_TEXT_LENGTH) {
+      truncated = true;
+    }
+    texts.push({
+      elementIndex: chosenList.length + pseudoOffset,
+      text: entry.text.slice(0, MAXIMUM_TEXT_LENGTH),
+      box: boxOf(entry.owner.getBoundingClientRect()),
+      isAfterLineBreak: false,
     });
   }
 

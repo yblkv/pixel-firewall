@@ -1,27 +1,12 @@
-import type { Box } from '../core/finding.js';
-import type { PageFacts } from './snapshot.js';
+import { normalizeText } from '../injection/normalize.js';
 
-// A text the page renders, in the main document's coordinates. Unlike a finding, it says nothing about
-// whether the text is hidden: a faded or clipped text is listed here too. A finding on the same place with
-// the same text is what makes it hidden.
-export interface VisibleText {
-  readonly text: string;
-  readonly box: Box;
-}
-
-// Lists the rendered texts of one frame. frameOrigin is where the frame's top-left corner sits in the main
-// document; the main frame's origin is (0, 0). Pure: it only moves the boxes.
+// The texts of the page that a person can see: every text read from the page, except the texts that the
+// hiding rules flagged. Both lists are compared after normalizing, so a leading space that a line break adds
+// to a text does not make a hidden text look visible.
 export function visibleTextsOf(
-  facts: PageFacts,
-  frameOrigin: { readonly x: number; readonly y: number },
-): VisibleText[] {
-  return facts.texts.map((pageText) => ({
-    text: pageText.text,
-    box: {
-      x: pageText.box.x + frameOrigin.x,
-      y: pageText.box.y + frameOrigin.y,
-      width: pageText.box.width,
-      height: pageText.box.height,
-    },
-  }));
+  pageTexts: readonly string[],
+  hiddenTexts: readonly string[],
+): string[] {
+  const hidden = new Set(hiddenTexts.map((text) => normalizeText(text)));
+  return pageTexts.filter((text) => !hidden.has(normalizeText(text)));
 }

@@ -36,9 +36,14 @@ export function mergeAdjacentFindings(located: readonly LocatedFinding[]): Findi
 }
 
 // A command can also be split over neighbouring blocks, for example one word per <div>. Each piece alone
-// is too short for the sentence rule, so the run of neighbours with the same rule is joined with spaces
-// and checked as a whole. A run is joined only when the joined text is a command and no single piece is,
-// so an ordinary hidden menu of short items stays as separate findings.
+// is too short for the sentence rule, so the run of neighbours with the same rule is searched for the pieces
+// that read as one command. A piece that is a command by itself stays a finding of its own, and it does not
+// stop the pieces after it from being joined. A hidden menu of short items stays as separate findings.
+
+// The longest stretch of pieces that is joined into one command. A command split over more pieces than this is
+// not expected, and a longer search would cost too much on a page with many pieces.
+const MAXIMUM_PIECES_PER_COMMAND = 12;
+
 export function joinSplitCommands(findings: readonly Finding[]): Finding[] {
   const runs: Finding[][] = [];
   for (const finding of findings) {
@@ -49,15 +54,50 @@ export function joinSplitCommands(findings: readonly Finding[]): Finding[] {
       runs.push([finding]);
     }
   }
-  return runs.flatMap((run) => {
-    if (run.length < 2) {
-      return run;
+  return runs.flatMap(joinCommandsInRun);
+}
+
+// Walks one run from its start. At each piece, the longest stretch that starts there and reads as a command
+// is joined; when there is none, the piece is kept as it is.
+function joinCommandsInRun(run: readonly Finding[]): Finding[] {
+  const result: Finding[] = [];
+  let start = 0;
+  while (start < run.length) {
+    const end = endOfLongestCommand(run, start);
+    if (end === -1) {
+      const piece = run[start];
+      if (piece !== undefined) {
+        result.push(piece);
+      }
+      start++;
+    } else {
+      result.push(combineFindings(run.slice(start, end), ' '));
+      start = end;
     }
-    const joinedText = normalizeText(run.map((finding) => finding.text).join(' '));
-    const isSplitCommand =
-      isInstructionLike(joinedText) && run.every((finding) => !isInstructionLike(finding.text));
-    return isSplitCommand ? [combineFindings(run, ' ')] : run;
-  });
+  }
+  return result;
+}
+
+// The end (exclusive) of the longest stretch that starts at start, reads as one command, and has no piece that
+// is a command by itself. Returns -1 when no stretch of at least two pieces does.
+function endOfLongestCommand(run: readonly Finding[], start: number): number {
+  const first = run[start];
+  if (first === undefined || isInstructionLike(first.text)) {
+    return -1;
+  }
+  let end = -1;
+  const limit = Math.min(run.length, start + MAXIMUM_PIECES_PER_COMMAND);
+  for (let candidateEnd = start + 2; candidateEnd <= limit; candidateEnd++) {
+    const stretch = run.slice(start, candidateEnd);
+    // A longer stretch contains this piece too, so the search can stop here.
+    if (stretch.some((piece) => isInstructionLike(piece.text))) {
+      break;
+    }
+    if (isInstructionLike(normalizeText(stretch.map((piece) => piece.text).join(' ')))) {
+      end = candidateEnd;
+    }
+  }
+  return end;
 }
 
 // Makes one finding from pieces of the same rule. The pieces are joined with the given separator, and

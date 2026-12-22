@@ -1,12 +1,12 @@
 import type { Box } from '../core/finding.js';
-import type { VisibleText } from '../dom/visible-texts.js';
+import type { RenderedText } from '../dom/rendered-texts.js';
 import { boxesOverlap } from './box-overlap.js';
 
 // What the second scan saw after the page was scrolled: the findings that are still there and the rendered
 // texts. Findings of any rule count, because a text that another rule still flags is still hidden.
 export interface RescanSnapshot {
   readonly findings: readonly { readonly text: string; readonly box: Box | null }[];
-  readonly visibleTexts: readonly VisibleText[];
+  readonly renderedTexts: readonly RenderedText[];
 }
 
 // The part of the viewport the page showed at the stop.
@@ -54,7 +54,7 @@ export function isConfirmedVisible(
   if (isStillFlagged) {
     return false;
   }
-  const renderedAtPlace = rescan.visibleTexts.filter(
+  const renderedAtPlace = rescan.renderedTexts.filter(
     (visible) => isInside(visible.box, window) && boxesOverlap(visible.box, item.box),
   );
   const renderedText = normalizeText(renderedAtPlace.map((visible) => visible.text).join(' '));

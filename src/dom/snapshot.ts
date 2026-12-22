@@ -75,7 +75,21 @@ export interface PageText {
   readonly isAfterLineBreak: boolean;
 }
 
-export type CollectedAttributeName = 'aria-label' | 'alt' | 'title' | 'placeholder';
+// The labels and descriptions that a reader gets from an element. Each one is checked for commands.
+export type CollectedAttributeName =
+  | 'aria-label'
+  | 'aria-labelledby'
+  | 'aria-description'
+  | 'aria-describedby'
+  | 'aria-roledescription'
+  | 'aria-valuetext'
+  | 'alt'
+  | 'title'
+  | 'placeholder'
+  | 'svg-title'
+  | 'svg-description'
+  | 'option-text'
+  | 'button-value';
 
 // A label-like attribute of a visible element. Only its value is checked for commands.
 export interface PageAttribute {
