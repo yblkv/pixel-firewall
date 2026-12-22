@@ -6,6 +6,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// The message of the error that launchBrowser throws, or an empty text when it does not throw.
+async function launchErrorMessage(): Promise<string> {
+  return launchBrowser().then(
+    () => '',
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+}
+
 describe('launchBrowser', () => {
   // Playwright installs its own Ctrl+C handler by default. That handler closes the browser and ends the
   // program with code 130 before the report is printed. The program handles Ctrl+C itself, so the default
@@ -13,13 +21,39 @@ describe('launchBrowser', () => {
   it('turns off the Playwright Ctrl+C handler for every launch attempt', async () => {
     const launchSpy = vi
       .spyOn(chromium, 'launch')
-      .mockRejectedValue(new Error('no browser in this test'));
+      .mockRejectedValue(new Error("Chromium distribution 'chrome' is not found"));
 
-    await expect(launchBrowser()).rejects.toThrow('Could not start a browser');
+    await launchErrorMessage();
 
     expect(launchSpy.mock.calls.length).toBeGreaterThan(0);
     for (const [options] of launchSpy.mock.calls) {
       expect(options?.handleSIGINT).toBe(false);
     }
+  });
+
+  // No browser is installed: the message tells the user what to install.
+  it('says that no browser was found, and how to install one', async () => {
+    vi.spyOn(chromium, 'launch').mockRejectedValue(
+      new Error("Chromium distribution 'chrome' is not found"),
+    );
+
+    expect(await launchErrorMessage()).toBe(
+      'Could not find a browser. Install Google Chrome, or run "npx playwright-core install chromium".',
+    );
+  });
+
+  // Chrome is installed, but it does not start. The advice to install a browser would be wrong here, so the
+  // message names the installed browser and gives the first line of its own error.
+  it('says that a browser is installed but did not start, with the first line of its error', async () => {
+    vi.spyOn(chromium, 'launch').mockImplementation(async (options) => {
+      if (options?.channel === 'chrome') {
+        throw new Error('Target closed\nCall log:\n  browserType.launch: something else');
+      }
+      throw new Error("Chromium distribution 'msedge' is not found");
+    });
+
+    expect(await launchErrorMessage()).toBe(
+      'A browser is installed but did not start: Target closed',
+    );
   });
 });

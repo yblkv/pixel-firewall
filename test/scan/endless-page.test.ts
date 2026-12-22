@@ -2,8 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { descendantProcessIds } from '../../src/browser/launch.js';
 import { scanPage } from '../../src/scan/scan-page.js';
+import { waitForNoBrowserProcess } from '../browser/wait-for-no-browser.js';
 
 // The time limit of the test. A check that hangs must end close to it, and the browser must be gone.
 const TIME_LIMIT_MILLISECONDS = 4_000;
@@ -30,7 +30,7 @@ async function expectEndlessPageToStop(pagePath: string): Promise<void> {
   expect(result.isComplete).toBe(false);
   expect(result.incompleteReasons).toContain('time-limit');
   expect(elapsedMilliseconds).toBeLessThan(TIME_LIMIT_MILLISECONDS + ALLOWED_OVERRUN_MILLISECONDS);
-  expect(await descendantProcessIds(process.pid)).toEqual([]);
+  expect(await waitForNoBrowserProcess()).toEqual([]);
 }
 
 describe('endless pages', () => {
