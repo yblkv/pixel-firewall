@@ -122,6 +122,22 @@ export function collectPageFacts(): string {
     return result;
   }
 
+  // True when the element or one of its ancestors is faded by opacity. A fading slide is recognised by
+  // the slides beside it, so the same sibling check is needed below a faded element.
+  const fadedAboveCache = new Map<Element, boolean>();
+  function isFadedOrBelowFaded(element: Element): boolean {
+    const cached = fadedAboveCache.get(element);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const style = styleOf(element);
+    const isFaded = Number.parseFloat(style.opacity) < 1 || style.filter.includes('opacity(');
+    const parent = flatParentOf(element);
+    const result = isFaded || (parent !== null && isFadedOrBelowFaded(parent));
+    fadedAboveCache.set(element, result);
+    return result;
+  }
+
   // An element that paints its own box: a replaced element, a background image, or a visible color.
   function isPaintedElement(element: Element): boolean {
     const style = styleOf(element);
@@ -335,12 +351,13 @@ export function collectPageFacts(): string {
   for (const subject of subjects) {
     addWithAncestors(subject);
   }
-  // A carousel slide is recognised by the slides beside it. So below a clipping element, the siblings
-  // of each subject's ancestors are sent too.
+  // A carousel slide is recognised by the slides beside it. So below a clipping or fading element, the
+  // siblings of each subject's ancestors are sent too.
   const siblingsAdded = new Set<Element>();
   for (const subject of subjects) {
     for (let current: Element | null = subject; current !== null; current = flatParentOf(current)) {
-      if (hasClippingAncestor(current) && !siblingsAdded.has(current)) {
+      const needsSiblings = hasClippingAncestor(current) || isFadedOrBelowFaded(current);
+      if (needsSiblings && !siblingsAdded.has(current)) {
         siblingsAdded.add(current);
         for (const sibling of childElementsOf(current.parentNode)) {
           addWithAncestors(sibling);

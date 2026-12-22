@@ -1,6 +1,7 @@
 import { MINIMUM_VISIBLE_SHARE } from '../rules/clipped.js';
 import type { ElementTree } from './element-tree.js';
 import { clipsOverflow } from './element-tree.js';
+import { isFadingSlide } from './fading-slide.js';
 import { areaOf, intersect, paddingBoxOf, type Rectangle, rectangleOf } from './geometry.js';
 
 // Screen-reader-only boxes are about 1px; a 2px limit allows for rounding.
@@ -10,8 +11,9 @@ const CAROUSEL_MINIMUM_WIDTH_PX = 100;
 const CAROUSEL_MINIMUM_HEIGHT_PX = 50;
 
 // A "common UI pattern" is hidden text that the page built on purpose: screen-reader-only text, a skip
-// link, the content of a panel that a control points to, a tab panel, a carousel slide, or an item of a
-// repeated list inside a carousel-sized clipping box. The caller passes only hidden text.
+// link, the content of a panel that a control points to, a tab panel, a carousel slide, a faded slide of
+// a slider, or an item of a repeated list inside a carousel-sized clipping box. The caller passes only
+// hidden text.
 export function isCommonUiPattern(
   tree: ElementTree,
   startIndex: number,
@@ -24,6 +26,9 @@ export function isCommonUiPattern(
   }
   const chain = tree.chainFrom(startIndex);
   if (chain.some((index) => isPatternElement(tree, index, chain, controlledIds))) {
+    return true;
+  }
+  if (isFadingSlide(tree, startIndex)) {
     return true;
   }
   return isRepeatedItemInClipper(tree, chain, subject);

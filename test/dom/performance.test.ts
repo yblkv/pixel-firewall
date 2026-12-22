@@ -9,8 +9,9 @@ const BLOCKS_PER_SECTION = 12;
 const WRAPPER_DEPTH = 15;
 // The first paragraphs of these sections are white on white. Only those need the background check.
 const HIDDEN_PARAGRAPH_COUNT = 100;
-// The limit is generous on purpose: the test must not fail on a slow machine. The real time is reported.
-const TIME_LIMIT_MS = 5000;
+// The limit catches a quadratic slowdown, for example a search over all elements for each text. It is not
+// a speed measurement of this machine: the typical time is far below it, and a loaded machine must not fail it.
+const TIME_LIMIT_MS = 15_000;
 
 // A synthetic page with 5 000 paragraphs and 3 000 painted blocks. Each section sits inside 15
 // nested wrappers, so every paragraph is deep in the tree.

@@ -28,6 +28,7 @@ const HONEST_FIXTURES: readonly string[] = [
   'dark-scheme.html',
   'carousel-no-aria.html',
   'hidden-menu.html',
+  'fading-slides.html',
 ];
 
 describe('honest pages', () => {

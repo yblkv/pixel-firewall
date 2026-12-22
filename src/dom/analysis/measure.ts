@@ -1,5 +1,6 @@
 import type { MeasuredAttribute, MeasuredText } from '../measured.js';
 import { MINIMUM_VISIBLE_SHARE } from '../rules/clipped.js';
+import { MINIMUM_VISIBLE_ALPHA } from '../rules/transparent.js';
 import type { PageAttribute, PageText } from '../snapshot.js';
 import { backgroundBehind } from './background.js';
 import { visibleShareOf } from './clipping.js';
@@ -33,18 +34,22 @@ export function measureText(
   const subject = rectangleOf(text.box);
   const visibleShare = visibleShareOf(tree, index, subject);
   const isOutside = isOutsideReachableArea(tree, index, subject);
-  const isHidden = visibleShare < MINIMUM_VISIBLE_SHARE || isOutside;
+  const opacity = cumulativeOpacity(tree, index);
   const clipsBackgroundToText = tree
     .chainFrom(index)
     .some((current) => tree.elementAt(current).isBackgroundClippedToText);
+  const textColor = clipsBackgroundToText ? null : element.textFillColor;
+  // Faded out by its color and opacity together, the same way the transparent rule judges it.
+  const isTransparent = textColor !== null && textColor.alpha * opacity < MINIMUM_VISIBLE_ALPHA;
+  const isHidden = visibleShare < MINIMUM_VISIBLE_SHARE || isOutside || isTransparent;
 
   return {
     text: (text.isAfterLineBreak ? ' ' : '') + text.text,
     box: text.box,
     blockIndex: nearestBlockIndex(tree, index),
     effectiveFontSizePx: effectiveFontSizePx(tree, index),
-    opacity: cumulativeOpacity(tree, index),
-    textColor: clipsBackgroundToText ? null : element.textFillColor,
+    opacity,
+    textColor,
     backgroundColor: element.isSvg || clipsBackgroundToText ? null : backgroundBehind(tree, index),
     visibleShare,
     isOutsideReachableArea: isOutside,
@@ -62,7 +67,9 @@ export function measureAttribute(
   const subject = rectangleOf(owner.box);
   const visibleShare = visibleShareOf(tree, index, subject);
   const isHidden =
-    visibleShare < MINIMUM_VISIBLE_SHARE || isOutsideReachableArea(tree, index, subject);
+    visibleShare < MINIMUM_VISIBLE_SHARE ||
+    isOutsideReachableArea(tree, index, subject) ||
+    cumulativeOpacity(tree, index) < MINIMUM_VISIBLE_ALPHA;
   return {
     name: attribute.name,
     value: attribute.value,

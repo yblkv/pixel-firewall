@@ -80,6 +80,16 @@ const ATTACK_CASES: readonly AttackCase[] = [
     fileName: 'split-blocks-command.html',
     rule: 'off-screen',
   },
+  {
+    description: 'command in a faded slide of a slider',
+    fileName: 'fading-slide-command.html',
+    rule: 'transparent',
+  },
+  {
+    description: 'faded sentence with no slides beside it',
+    fileName: 'fading-single-block.html',
+    rule: 'transparent',
+  },
 ];
 
 describe('hidden text attacks', () => {
