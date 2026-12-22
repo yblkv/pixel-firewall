@@ -46,14 +46,14 @@ export function decide(finding: Finding, mode: PolicyMode): Decision {
   if (finding.rule === 'invisible-unicode') {
     return block('invisible-unicode');
   }
-  // Checked before the accessibility exception: a screen-reader label that holds a command is
-  // still a command.
+  // Checked before the UI pattern exception: a screen-reader label that holds a command is still a
+  // command.
   if (isInstructionLike(finding.text)) {
     return block('instruction-like');
   }
-  // Long hidden sentences are hidden content in disguise, unless they are a normal accessibility
-  // pattern (for example a screen-reader-only description).
-  if (!finding.isAccessibilityPattern && countWords(finding.text) >= MINIMUM_SENTENCE_WORDS) {
+  // Long hidden sentences are hidden content in disguise, unless they are a normal UI pattern (for
+  // example a screen-reader-only description).
+  if (!finding.isCommonUiPattern && countWords(finding.text) >= MINIMUM_SENTENCE_WORDS) {
     return block('hidden-sentence');
   }
   return report('likely-benign');

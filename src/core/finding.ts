@@ -16,11 +16,23 @@ export type HiddenTextRule = (typeof HIDDEN_TEXT_RULES)[number];
 // itself. The same text may exist in both places.
 export type Channel = 'dom' | 'pixels';
 
+// A rectangle in CSS pixels of the main document (not of the visible viewport).
+export interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface Finding {
   readonly channel: Channel;
   readonly rule: HiddenTextRule;
   readonly text: string;
-  // True for ordinary accessibility tricks (screen-reader-only text, skip links). The DOM scanner
-  // fills this in during the next stage.
-  readonly isAccessibilityPattern: boolean;
+  // True for common UI patterns: screen-reader-only text, skip links, the content of collapsed
+  // panels, and carousel slides. The page declares them itself, so the policy treats them more gently.
+  readonly isCommonUiPattern: boolean;
+  // Short proof for the report, for example "contrast 1.04:1", "opacity 0.01" or "font size 1px".
+  readonly evidence: string;
+  // Where the text is on the page. Null when the position is not known.
+  readonly box: Box | null;
 }
