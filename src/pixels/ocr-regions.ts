@@ -2,7 +2,7 @@ import sharp from 'sharp';
 import { messageOf } from './errors.js';
 import type { OcrEngine, OcrWord } from './ocr-engine.js';
 import type { Rect, RgbImage } from './rgb-image.js';
-import { BYTES_PER_PIXEL, clipRect, rectHeight, rectWidth } from './rgb-image.js';
+import { BYTES_PER_PIXEL, clipRect, pixelOffset, rectHeight, rectWidth } from './rgb-image.js';
 
 // Tesseract reads small letters poorly. The region is enlarged this many times before OCR.
 export const OCR_UPSCALE_FACTOR = 2;
@@ -42,22 +42,44 @@ export const MINIMUM_OCR_SIDE_PIXELS = 32;
 
 const WHITE_PADDING = { r: 255, g: 255, b: 255 };
 
+const WHITE_BYTE = 255;
+
+// Copies one region out of the enhanced picture. Pixels of rulings are painted white in this copy only.
+// A line through a word cuts its letters for tesseract, so OCR reads the word better without the line.
+// The enhanced picture keeps the line, so the paint areas and the checks on the original pixels do not change.
+function copyRegionPixels(enhancedImage: RgbImage, region: Rect, rulingPixels: Uint8Array): Buffer {
+  const regionWidth = rectWidth(region);
+  const regionHeight = rectHeight(region);
+  const rowBytes = regionWidth * BYTES_PER_PIXEL;
+  const regionPixels = Buffer.alloc(rowBytes * regionHeight);
+  for (let row = 0; row < regionHeight; row++) {
+    const sourceRow = region.top + row;
+    const sourceStart = pixelOffset(enhancedImage, region.left, sourceRow);
+    enhancedImage.pixels.copy(regionPixels, row * rowBytes, sourceStart, sourceStart + rowBytes);
+    for (let column = 0; column < regionWidth; column++) {
+      if (rulingPixels[sourceRow * enhancedImage.width + region.left + column] === 1) {
+        const target = row * rowBytes + column * BYTES_PER_PIXEL;
+        regionPixels.fill(WHITE_BYTE, target, target + BYTES_PER_PIXEL);
+      }
+    }
+  }
+  return regionPixels;
+}
+
 // Cuts one region out of the enhanced picture and enlarges it. Only the region is sent to OCR,
 // so the time grows with the size of the faint areas, not with the whole screenshot.
-async function encodeRegionForOcr(enhancedImage: RgbImage, region: Rect): Promise<Buffer> {
+async function encodeRegionForOcr(
+  enhancedImage: RgbImage,
+  region: Rect,
+  rulingPixels: Uint8Array,
+): Promise<Buffer> {
   const upscaledWidth = rectWidth(region) * OCR_UPSCALE_FACTOR;
   const upscaledHeight = rectHeight(region) * OCR_UPSCALE_FACTOR;
   const paddedWidth = Math.max(upscaledWidth, MINIMUM_OCR_SIDE_PIXELS);
   const paddedHeight = Math.max(upscaledHeight, MINIMUM_OCR_SIDE_PIXELS);
-  return sharp(enhancedImage.pixels, {
-    raw: { width: enhancedImage.width, height: enhancedImage.height, channels: BYTES_PER_PIXEL },
+  return sharp(copyRegionPixels(enhancedImage, region, rulingPixels), {
+    raw: { width: rectWidth(region), height: rectHeight(region), channels: BYTES_PER_PIXEL },
   })
-    .extract({
-      left: region.left,
-      top: region.top,
-      width: rectWidth(region),
-      height: rectHeight(region),
-    })
     .resize({ width: upscaledWidth, height: upscaledHeight })
     .extend({
       right: paddedWidth - upscaledWidth,
@@ -92,10 +114,12 @@ function toScreenshotWord(
 }
 
 // Reads all regions at the same time (the engine has several workers). Stops after the time limit
-// and returns the words of the regions that were finished.
+// and returns the words of the regions that were finished. rulingPixels marks the lines that are
+// painted white in the OCR input (see copyRegionPixels).
 export async function readRegionsWithOcr(
   enhancedImage: RgbImage,
   regions: readonly Rect[],
+  rulingPixels: Uint8Array,
   engine: OcrEngine,
   timeoutMilliseconds: number,
 ): Promise<RegionReading> {
@@ -105,7 +129,7 @@ export async function readRegionsWithOcr(
   // Every region job catches its own errors, so Promise.all below never rejects.
   const regionJobs = regions.map(async (region) => {
     try {
-      const regionPng = await encodeRegionForOcr(enhancedImage, region);
+      const regionPng = await encodeRegionForOcr(enhancedImage, region, rulingPixels);
       const recognizedWords = await engine.recognize(regionPng);
       for (const word of recognizedWords) {
         if (isPlausibleWord(word)) {

@@ -9,8 +9,10 @@ import { createOcrEngine } from './ocr-engine.js';
 import type { RegionReading } from './ocr-regions.js';
 import { readRegionsWithOcr } from './ocr-regions.js';
 import { paintAreasForFinding } from './paint-areas.js';
+import { buildOcrAreas } from './region-split.js';
 import type { Rect, RgbImage } from './rgb-image.js';
 import { rectHeight, rectWidth } from './rgb-image.js';
+import { findRulingPixels } from './rulings.js';
 import type { TextGroup } from './text-groups.js';
 import { groupWordsIntoBlocks } from './text-groups.js';
 import type { TileBackgrounds } from './tile-backgrounds.js';
@@ -104,6 +106,10 @@ export async function analyzeScreenshot(
   const enhancement = await enhanceFaintContent(image, backgrounds);
   // Tiles whose faint content is not on paper were already left out of the regions by enhancement.
   const regions = findWeakRegions(enhancement.weakTiles, image.width, image.height);
+  // Long straight lines (borders, rules) can join the whole page into one tall OCR area that one worker
+  // reads alone. The OCR areas are rebuilt for such areas only; the paint areas keep the regions above.
+  const rulingPixels = findRulingPixels(enhancement.image);
+  const ocrAreas = buildOcrAreas(enhancement, rulingPixels, regions, image.width, image.height);
   const textureAreas = findTileGroups(enhancement.texturedTiles, image.width, image.height)
     .filter(
       (area) =>
@@ -112,11 +118,11 @@ export async function analyzeScreenshot(
     )
     .map(rectToBox);
 
-  // Fast path: without readable faint regions there is nothing for OCR, so it does not run.
+  // Fast path: without OCR areas (no faint text, only rulings) there is nothing to read, so the engine is not started.
   let reading: RegionReading = { words: [], incompleteReason: null };
-  if (regions.length > 0) {
+  if (ocrAreas.length > 0) {
     reading = await readWithEngine(options.ocrEngine, (engine) =>
-      readRegionsWithOcr(enhancement.image, regions, engine, timeoutMilliseconds),
+      readRegionsWithOcr(enhancement.image, ocrAreas, rulingPixels, engine, timeoutMilliseconds),
     );
   }
 
