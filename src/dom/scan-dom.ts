@@ -1,4 +1,5 @@
 import type { CDPSession, Frame, Page } from 'playwright-core';
+import { CLEANUP_MILLISECONDS, settleWithin } from '../browser/settle-within.js';
 import type { Finding } from '../core/finding.js';
 import { analyzeFrameFacts } from './analyze-frame.js';
 import { type FramePoint, readFrameOriginInParent } from './frame-origin.js';
@@ -11,6 +12,7 @@ import {
 import { collectFrameFactsJson } from './isolated-world.js';
 import { joinSplitCommands, type LocatedFinding, mergeAdjacentFindings } from './merge.js';
 import type { PageFacts } from './snapshot.js';
+import { type VisibleText, visibleTextsOf } from './visible-texts.js';
 
 // A frame that could not be checked. It is listed, never dropped silently.
 export interface SkippedFrame {
@@ -25,6 +27,9 @@ export interface DomScanResult {
   readonly truncated: boolean;
   // Frames that went away or failed during the scan. Their text was not checked.
   readonly skippedFrames: readonly SkippedFrame[];
+  // Every rendered text of the page, whether or not it is hidden. The verification after a scroll needs it:
+  // a hidden text that is no longer reported is not proof that it is visible, only the text itself is.
+  readonly visibleTexts: readonly VisibleText[];
 }
 
 // The page sends JSON text (see collectPageFacts). The text is produced by our own collector, so its
@@ -37,7 +42,7 @@ function readPageFacts(json: string): PageFacts {
 // Closes a session this scan opened. The session may already be gone when its frame was removed, and
 // then there is nothing to close, so the error is ignored.
 async function closeSession(session: CDPSession): Promise<void> {
-  await session.detach().catch(() => undefined);
+  await settleWithin(session.detach(), CLEANUP_MILLISECONDS);
 }
 
 // The main frame is read through the main page's own session. Any failure here means the scan cannot
@@ -138,6 +143,7 @@ export async function scanFrames(page: Page, frames: readonly Frame[]): Promise<
     }
 
     const located: LocatedFinding[] = [];
+    const visibleTexts: VisibleText[] = [];
     let truncated = false;
     const origins = new FrameOrigins(units);
     for (const [unitIndex, unit] of units.entries()) {
@@ -150,6 +156,7 @@ export async function scanFrames(page: Page, frames: readonly Frame[]): Promise<
         const origin = await origins.of(unit);
         const facts = readPageFacts(await collectFrameFactsJson(unit.session, world.contextId));
         located.push(...analyzeFrameFacts(facts, unitIndex, origin));
+        visibleTexts.push(...visibleTextsOf(facts, origin));
         truncated = truncated || facts.truncated;
       } catch (error) {
         if (unit.parentFrameId === null) {
@@ -161,7 +168,7 @@ export async function scanFrames(page: Page, frames: readonly Frame[]): Promise<
     }
 
     const findings = joinSplitCommands(mergeAdjacentFindings(located));
-    return { findings, truncated, skippedFrames };
+    return { findings, truncated, skippedFrames, visibleTexts };
   } finally {
     for (const session of sessions) {
       await closeSession(session);

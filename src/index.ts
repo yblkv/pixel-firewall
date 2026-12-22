@@ -15,3 +15,24 @@ export type {
   ScreenshotOptions,
   ScreenshotScanResult,
 } from './pixels/types.js';
+export { scanPage } from './scan/scan-page.js';
+export type {
+  IncompleteReason,
+  ScanFinding,
+  ScanPageOptions,
+  ScanPageResult,
+} from './scan/scan-types.js';
+export type { WholeSiteScanOptions } from './scan/scan-whole-site.js';
+export { scanWholeSite } from './scan/scan-whole-site.js';
+export { scanSite } from './site/scan-site.js';
+export type {
+  FindingGroup,
+  IncompleteReason as SiteIncompleteReason,
+  ScanSiteOptions,
+  SitePageRecord,
+  SiteScanCounts,
+  SiteScanPageResult,
+  SiteScanProgress,
+  SiteScanResult,
+  SkippedAddress,
+} from './site/site-types.js';
