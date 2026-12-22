@@ -25,6 +25,13 @@
   "engines": {
     "node": ">=22.12"
   },
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "bin": {
     "pixel-firewall": "dist/cli/main.js"
   },
@@ -48,7 +55,10 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "commander": "^15.1.0",
-    "playwright-core": "^1.66.1"
+    "playwright-core": "^1.66.1",
+    "sharp": "^0.35.6",
+    "tesseract.js": "^7.0.0"
   }
 }
