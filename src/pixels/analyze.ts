@@ -101,7 +101,7 @@ export async function analyzeScreenshot(
     options.maximumPixelCount ?? DEFAULT_MAXIMUM_PIXEL_COUNT,
   );
   const backgrounds = createTileBackgrounds(image);
-  const enhancement = enhanceFaintContent(image, backgrounds);
+  const enhancement = await enhanceFaintContent(image, backgrounds);
   // Tiles whose faint content is not on paper were already left out of the regions by enhancement.
   const regions = findWeakRegions(enhancement.weakTiles, image.width, image.height);
   const textureAreas = findTileGroups(enhancement.texturedTiles, image.width, image.height)

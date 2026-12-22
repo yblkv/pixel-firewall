@@ -3,7 +3,7 @@ import { isIndistinguishable } from '../color/visibility.js';
 import type { Rect, RgbImage } from './rgb-image.js';
 import { BYTES_PER_PIXEL, clipRect, growRect, pixelOffset } from './rgb-image.js';
 import type { TileBackgrounds } from './tile-backgrounds.js';
-import { NEIGHBOURHOOD_MARGIN, tileRectOf } from './tile-backgrounds.js';
+import { NEIGHBOURHOOD_MARGIN, TILE_SIZE, tileRectOf } from './tile-backgrounds.js';
 
 // A pixel is visible content (text, a picture, a button) when the colour module says a person can tell
 // it from the tile background. Such pixels are erased before the faint content is looked at. The same
@@ -43,57 +43,140 @@ export interface EnhancedScreenshot {
   readonly texturedTiles: WeakTileMap;
 }
 
+// Decides whether a colour is visible on a background. The verdict is passed to the caller as a function
+// so that the caller can keep a cache of verdicts.
+type VisibilityCheck = (background: RgbColor, red: number, green: number, blue: number) => boolean;
+
 // Packs a colour into one number so that the same colour can be looked up quickly.
 function packColor(red: number, green: number, blue: number): number {
   return (red << 16) | (green << 8) | blue;
 }
 
-// Marks every pixel within `radius` of a marked pixel (a square neighbourhood).
-function growMask(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
-  const grown = new Uint8Array(mask.length);
-  for (let row = 0; row < height; row++) {
-    for (let column = 0; column < width; column++) {
-      if (mask[row * width + column] !== 1) {
-        continue;
-      }
-      for (let rowShift = -radius; rowShift <= radius; rowShift++) {
-        for (let columnShift = -radius; columnShift <= radius; columnShift++) {
-          const targetRow = row + rowShift;
-          const targetColumn = column + columnShift;
-          if (targetRow >= 0 && targetRow < height && targetColumn >= 0 && targetColumn < width) {
-            grown[targetRow * width + targetColumn] = 1;
-          }
-        }
+// Marks every pixel within `radius` of a visible pixel (a square neighbourhood). The visible pixels are
+// given as a list of indexes, so the work follows the amount of visible content, not the area size.
+function growVisibleMask(
+  visibleIndexes: Uint32Array,
+  visibleCount: number,
+  width: number,
+  height: number,
+  radius: number,
+): Uint8Array {
+  const grown = new Uint8Array(width * height);
+  for (let listPosition = 0; listPosition < visibleCount; listPosition++) {
+    const index = visibleIndexes[listPosition] ?? 0;
+    const row = Math.floor(index / width);
+    const column = index - row * width;
+    const lastRow = Math.min(height - 1, row + radius);
+    const lastColumn = Math.min(width - 1, column + radius);
+    for (let targetRow = Math.max(0, row - radius); targetRow <= lastRow; targetRow++) {
+      for (
+        let targetColumn = Math.max(0, column - radius);
+        targetColumn <= lastColumn;
+        targetColumn++
+      ) {
+        grown[targetRow * width + targetColumn] = 1;
       }
     }
   }
   return grown;
 }
 
-// Whether a colour is visible on the background. Colours repeat a lot inside a tile, so each distinct
-// colour is checked once per tile instead of once per pixel.
-function createVisibilityCheck(
-  background: RgbColor,
-): (red: number, green: number, blue: number) => boolean {
-  const verdicts = new Map<number, boolean>();
-  return (red, green, blue) => {
-    const packed = packColor(red, green, blue);
-    const known = verdicts.get(packed);
-    if (known !== undefined) {
-      return known;
+// Remembers the verdict for each colour. The verdict depends only on the background, and neighbouring
+// tiles of plain paper share one background, so the remembered verdicts are kept while it stays the same.
+function createVisibilityCheck(): VisibilityCheck {
+  let knownBackground = -1;
+  let verdicts = new Map<number, boolean>();
+  return (background, red, green, blue) => {
+    const backgroundKey = packColor(background.red, background.green, background.blue);
+    if (backgroundKey !== knownBackground) {
+      knownBackground = backgroundKey;
+      verdicts = new Map<number, boolean>();
     }
-    const isVisibleColor = !isIndistinguishable({ red, green, blue }, background);
-    verdicts.set(packed, isVisibleColor);
+    const colorKey = packColor(red, green, blue);
+    let isVisibleColor = verdicts.get(colorKey);
+    if (isVisibleColor === undefined) {
+      isVisibleColor = !isIndistinguishable({ red, green, blue }, background);
+      verdicts.set(colorKey, isVisibleColor);
+    }
     return isVisibleColor;
   };
+}
+
+// The smallest and the largest value of each channel inside each tile. Stored tile after tile, three
+// values per tile (red, green, blue).
+interface TileChannelRanges {
+  readonly lowest: Uint8Array;
+  readonly highest: Uint8Array;
+}
+
+// One pass over the picture gives the channel ranges of every tile, so that a neighbourhood can be
+// checked without reading its pixels again.
+function measureTileChannelRanges(
+  image: RgbImage,
+  tilesAcross: number,
+  tilesDown: number,
+): TileChannelRanges {
+  const valueCount = tilesAcross * tilesDown * BYTES_PER_PIXEL;
+  const lowest = new Uint8Array(valueCount).fill(WHITE_VALUE);
+  const highest = new Uint8Array(valueCount);
+  for (let row = 0; row < image.height; row++) {
+    const tileRow = Math.floor(row / TILE_SIZE);
+    for (let column = 0; column < image.width; column++) {
+      const tileBase = (tileRow * tilesAcross + Math.floor(column / TILE_SIZE)) * BYTES_PER_PIXEL;
+      const offset = pixelOffset(image, column, row);
+      for (let channel = 0; channel < BYTES_PER_PIXEL; channel++) {
+        const value = image.pixels[offset + channel] ?? 0;
+        const slot = tileBase + channel;
+        if (value < (lowest[slot] ?? WHITE_VALUE)) {
+          lowest[slot] = value;
+        }
+        if (value > (highest[slot] ?? 0)) {
+          highest[slot] = value;
+        }
+      }
+    }
+  }
+  return { lowest, highest };
+}
+
+// True when every channel varies by less than the noise floor over the neighbourhood: the 3x3 tiles
+// around the tile, cut at the image edge. The background is one of the neighbourhood colours, so every
+// pixel then lies within the noise floor of it. Nothing in such a neighbourhood can be faint or visible,
+// which means the tile is clean and its background does not need to be found.
+function isNeighbourhoodFlat(
+  ranges: TileChannelRanges,
+  tilesAcross: number,
+  tilesDown: number,
+  column: number,
+  row: number,
+): boolean {
+  const firstRow = Math.max(0, row - 1);
+  const lastRow = Math.min(tilesDown - 1, row + 1);
+  const firstColumn = Math.max(0, column - 1);
+  const lastColumn = Math.min(tilesAcross - 1, column + 1);
+  for (let channel = 0; channel < BYTES_PER_PIXEL; channel++) {
+    let lowest = WHITE_VALUE;
+    let highest = 0;
+    for (let neighbourRow = firstRow; neighbourRow <= lastRow; neighbourRow++) {
+      for (let neighbourColumn = firstColumn; neighbourColumn <= lastColumn; neighbourColumn++) {
+        const slot = (neighbourRow * tilesAcross + neighbourColumn) * BYTES_PER_PIXEL + channel;
+        lowest = Math.min(lowest, ranges.lowest[slot] ?? WHITE_VALUE);
+        highest = Math.max(highest, ranges.highest[slot] ?? 0);
+      }
+    }
+    if (highest - lowest >= FAINT_NOISE_FLOOR) {
+      return false;
+    }
+  }
+  return true;
 }
 
 // What a tile holds: nothing faint, faint text OCR should read, or faint content in a texture (a
 // photo or a busy pattern) that OCR cannot read as text.
 type TileKind = 'clean' | 'faint' | 'textured';
 
-// Works on one tile. The background and the stretch come from the neighbourhood (tile plus margin),
-// but only the tile's own pixels are written. Returns what the tile holds.
+// Works on one tile that is not flat. The background and the stretch come from the neighbourhood (tile
+// plus margin), but only the tile's own pixels are written. Returns what the tile holds.
 function enhanceTile(
   image: RgbImage,
   enhanced: RgbImage,
@@ -101,14 +184,19 @@ function enhanceTile(
   tile: Rect,
   neighbourhood: Rect,
   background: RgbColor,
-): { readonly kind: TileKind; readonly paperShare: number } {
+  isVisibleColor: VisibilityCheck,
+): TileKind {
   const areaWidth = neighbourhood.right - neighbourhood.left;
   const areaHeight = neighbourhood.bottom - neighbourhood.top;
   const areaSize = areaWidth * areaHeight;
-  const isVisibleColor = createVisibilityCheck(background);
   // The largest channel difference from the background, for every pixel of the neighbourhood.
   const differences = new Uint8Array(areaSize);
-  const isVisible = new Uint8Array(areaSize);
+  // Indexes of the visible pixels in the order they are found. Only the first visibleCount are used.
+  const visibleIndexes = new Uint32Array(areaSize);
+  let visibleCount = 0;
+  // Neighbouring pixels are often the same colour, so the last verdict is reused before a lookup.
+  let lastPackedColor = -1;
+  let lastVerdict = false;
   for (let row = 0; row < areaHeight; row++) {
     for (let column = 0; column < areaWidth; column++) {
       const offset = pixelOffset(image, neighbourhood.left + column, neighbourhood.top + row);
@@ -123,13 +211,28 @@ function enhanceTile(
       const areaIndex = row * areaWidth + column;
       differences[areaIndex] = largestDifference;
       // Rounding noise is never visible content: it is ignored anyway, and checking it is wasted work.
-      if (largestDifference >= FAINT_NOISE_FLOOR && isVisibleColor(red, green, blue)) {
-        isVisible[areaIndex] = 1;
+      if (largestDifference < FAINT_NOISE_FLOOR) {
+        continue;
+      }
+      const packedColor = packColor(red, green, blue);
+      if (packedColor !== lastPackedColor) {
+        lastPackedColor = packedColor;
+        lastVerdict = isVisibleColor(background, red, green, blue);
+      }
+      if (lastVerdict) {
+        visibleIndexes[visibleCount] = areaIndex;
+        visibleCount++;
       }
     }
   }
 
-  const isErased = growMask(isVisible, areaWidth, areaHeight, VISIBLE_ERASE_RADIUS);
+  const isErased = growVisibleMask(
+    visibleIndexes,
+    visibleCount,
+    areaWidth,
+    areaHeight,
+    VISIBLE_ERASE_RADIUS,
+  );
   // Only the tile's own pixels are recorded: each pixel belongs to exactly one tile.
   for (let row = tile.top; row < tile.bottom; row++) {
     for (let column = tile.left; column < tile.right; column++) {
@@ -157,12 +260,12 @@ function enhanceTile(
   }
   const paperShare = remainingCount === 0 ? 1 : paperCount / remainingCount;
   if (strongestFaint === 0) {
-    return { kind: 'clean', paperShare };
+    return 'clean';
   }
   // Faint content on something that is not paper is a picture or a pattern. Text is left unread here
   // on purpose, and the caller reports the area, so nothing is silently treated as clean.
   if (paperShare < MINIMUM_PAPER_SHARE) {
-    return { kind: 'textured', paperShare };
+    return 'textured';
   }
 
   // Stretch so the strongest faint difference becomes black. Other faint values keep their order.
@@ -181,26 +284,39 @@ function enhanceTile(
       enhanced.pixels[offset + 2] = stretchedValue;
     }
   }
-  return { kind: 'faint', paperShare };
+  return 'faint';
+}
+
+// Lets the event loop run. Enhancing a tall screenshot takes seconds, and the OCR time limit is a timer
+// that must still fire on time while the picture is processed.
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 // Makes faint text readable for OCR: visible content is erased, the faint rest is stretched to full
 // black and white. Tile by tile, so a gradient or a photo does not hide text placed on it.
-export function enhanceFaintContent(
+export async function enhanceFaintContent(
   image: RgbImage,
   backgrounds: TileBackgrounds,
-): EnhancedScreenshot {
+): Promise<EnhancedScreenshot> {
+  const { tilesAcross, tilesDown } = backgrounds;
   const enhanced: RgbImage = {
     width: image.width,
     height: image.height,
     pixels: Buffer.alloc(image.width * image.height * BYTES_PER_PIXEL, WHITE_VALUE),
   };
-  const tileCount = backgrounds.tilesAcross * backgrounds.tilesDown;
+  const tileCount = tilesAcross * tilesDown;
   const isWeak = new Uint8Array(tileCount);
   const isTextured = new Uint8Array(tileCount);
   const erasedPixels = new Uint8Array(image.width * image.height);
-  for (let row = 0; row < backgrounds.tilesDown; row++) {
-    for (let column = 0; column < backgrounds.tilesAcross; column++) {
+  const ranges = measureTileChannelRanges(image, tilesAcross, tilesDown);
+  const isVisibleColor = createVisibilityCheck();
+  for (let row = 0; row < tilesDown; row++) {
+    for (let column = 0; column < tilesAcross; column++) {
+      // Flat tiles stay white and clean, so they skip the background search and the pixel work.
+      if (isNeighbourhoodFlat(ranges, tilesAcross, tilesDown, column, row)) {
+        continue;
+      }
       const tile = tileRectOf(column, row, image);
       const neighbourhood = clipRect(
         growRect(tile, NEIGHBOURHOOD_MARGIN),
@@ -208,13 +324,22 @@ export function enhanceFaintContent(
         image.height,
       );
       const background = backgrounds.backgroundOf(column, row);
-      const { kind } = enhanceTile(image, enhanced, erasedPixels, tile, neighbourhood, background);
-      const tileIndex = row * backgrounds.tilesAcross + column;
+      const kind = enhanceTile(
+        image,
+        enhanced,
+        erasedPixels,
+        tile,
+        neighbourhood,
+        background,
+        isVisibleColor,
+      );
+      const tileIndex = row * tilesAcross + column;
       isWeak[tileIndex] = kind === 'faint' ? 1 : 0;
       isTextured[tileIndex] = kind === 'textured' ? 1 : 0;
     }
+    await yieldToEventLoop();
   }
-  const grid = { tilesAcross: backgrounds.tilesAcross, tilesDown: backgrounds.tilesDown };
+  const grid = { tilesAcross, tilesDown };
   return {
     image: enhanced,
     weakTiles: { ...grid, isWeak },

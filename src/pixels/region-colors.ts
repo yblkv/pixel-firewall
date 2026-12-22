@@ -2,17 +2,14 @@ import type { RgbColor } from '../color/rgb.js';
 import type { Rect, RgbImage } from './rgb-image.js';
 import { pixelOffset, readPixel, rectHeight, rectWidth } from './rgb-image.js';
 
-// Each colour is packed into one number (0xRRGGBB). Sorting plain numbers is much faster than
-// sorting colour objects, and equal colours end up next to each other.
+// Each colour is packed into one number (0xRRGGBB), which makes it cheap to compare and to store in a
+// table.
 const RED_SHIFT = 16;
 const GREEN_SHIFT = 8;
 const BYTE_MASK = 0xff;
 
-interface DistinctColors {
-  readonly packedColors: Uint32Array;
-  readonly counts: Uint32Array;
-  readonly distinctCount: number;
-}
+// Multiplier for the hash of a colour. Any large odd number spreads the colours over the table well.
+const HASH_MULTIPLIER = 0x9e3779b1;
 
 function unpackColor(packedColor: number): RgbColor {
   return {
@@ -22,52 +19,55 @@ function unpackColor(packedColor: number): RgbColor {
   };
 }
 
-// Counts how often each colour appears in the rectangle. The rectangle must not be empty.
-function countDistinctColors(image: RgbImage, rect: Rect): DistinctColors {
+// The colour that covers the most pixels of the rectangle. This is the local background.
+// Counting goes through a hash table: each pixel is visited once, with no sorting. A tie goes to the
+// smaller colour, so the result is the same for the same pixels every time.
+// The rectangle must not be empty.
+export function findMostFrequentColor(image: RgbImage, rect: Rect): RgbColor {
   const pixelCount = rectWidth(rect) * rectHeight(rect);
-  const sortedColors = new Uint32Array(pixelCount);
-  let index = 0;
+  // The table is at least twice as large as the pixel count, so it is at most half full and probing stays short.
+  let tableBits = 1;
+  while (2 ** tableBits < pixelCount * 2) {
+    tableBits++;
+  }
+  const tableMask = 2 ** tableBits - 1;
+  const hashShift = 32 - tableBits;
+  // Stores colour + 1 in each slot, so that 0 can mean "empty" (colour 0 is black).
+  const slotKeys = new Uint32Array(tableMask + 1);
+  const slotCounts = new Uint32Array(tableMask + 1);
+  // The best colour so far. Counts only grow, so the final best is the most frequent colour.
+  let bestColor = 0;
+  let bestCount = 0;
+  // Neighbouring pixels are often the same colour, so the slot of the last colour is reused and the
+  // hash is not computed again.
+  let lastColor = -1;
+  let lastSlot = 0;
   for (let row = rect.top; row < rect.bottom; row++) {
     for (let column = rect.left; column < rect.right; column++) {
       const offset = pixelOffset(image, column, row);
       const red = image.pixels[offset] ?? 0;
       const green = image.pixels[offset + 1] ?? 0;
       const blue = image.pixels[offset + 2] ?? 0;
-      sortedColors[index] = (red << RED_SHIFT) | (green << GREEN_SHIFT) | blue;
-      index++;
+      const color = (red << RED_SHIFT) | (green << GREEN_SHIFT) | blue;
+      if (color !== lastColor) {
+        const key = color + 1;
+        let slot = Math.imul(key, HASH_MULTIPLIER) >>> hashShift;
+        while (slotKeys[slot] !== 0 && slotKeys[slot] !== key) {
+          slot = (slot + 1) & tableMask;
+        }
+        slotKeys[slot] = key;
+        lastColor = color;
+        lastSlot = slot;
+      }
+      const count = (slotCounts[lastSlot] ?? 0) + 1;
+      slotCounts[lastSlot] = count;
+      if (count > bestCount || (count === bestCount && color < bestColor)) {
+        bestCount = count;
+        bestColor = color;
+      }
     }
   }
-  sortedColors.sort();
-
-  const packedColors = new Uint32Array(pixelCount);
-  const counts = new Uint32Array(pixelCount);
-  let distinctCount = 0;
-  for (let position = 0; position < pixelCount; position++) {
-    const color = sortedColors[position] ?? 0;
-    if (distinctCount > 0 && packedColors[distinctCount - 1] === color) {
-      counts[distinctCount - 1] = (counts[distinctCount - 1] ?? 0) + 1;
-    } else {
-      packedColors[distinctCount] = color;
-      counts[distinctCount] = 1;
-      distinctCount++;
-    }
-  }
-  return { packedColors, counts, distinctCount };
-}
-
-function mostFrequentColorOf(distinct: DistinctColors): RgbColor {
-  let bestIndex = 0;
-  for (let index = 1; index < distinct.distinctCount; index++) {
-    if ((distinct.counts[index] ?? 0) > (distinct.counts[bestIndex] ?? 0)) {
-      bestIndex = index;
-    }
-  }
-  return unpackColor(distinct.packedColors[bestIndex] ?? 0);
-}
-
-// The colour that covers the most pixels of the rectangle. This is the local background.
-export function findMostFrequentColor(image: RgbImage, rect: Rect): RgbColor {
-  return mostFrequentColorOf(countDistinctColors(image, rect));
+  return unpackColor(bestColor);
 }
 
 function squaredDistance(first: RgbColor, second: RgbColor): number {

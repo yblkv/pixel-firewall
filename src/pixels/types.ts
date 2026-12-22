@@ -13,7 +13,8 @@ export type ScreenshotInput = Buffer | string;
 // The default values are named here, so the public docs and the code cannot drift apart.
 export const DEFAULT_SCREENSHOT_MODE: PolicyMode = 'balanced';
 export const DEFAULT_OCR_TIMEOUT_MILLISECONDS = 30_000;
-export const DEFAULT_MAXIMUM_PIXEL_COUNT = 50_000_000;
+// A page of 1280 by 40000 pixels, the tallest one the scan captures, has 51.2 million. It fits with room to spare.
+export const DEFAULT_MAXIMUM_PIXEL_COUNT = 64_000_000;
 
 export interface ScreenshotOptions {
   // 'report' changes nothing, 'balanced' paints over the found areas, 'strict' also flattens
@@ -21,7 +22,7 @@ export interface ScreenshotOptions {
   readonly mode?: PolicyMode;
   // How long OCR may run before the check is stopped. Default: 30 seconds.
   readonly ocrTimeoutMilliseconds?: number;
-  // Images with more pixels are refused. Default: 50 million.
+  // Images with more pixels are refused. Default: 64 million.
   readonly maximumPixelCount?: number;
   // A ready OCR engine to reuse (for example in tests or batch jobs). The caller then closes it
   // itself. Without it, the function creates an engine only when OCR is needed and closes it.

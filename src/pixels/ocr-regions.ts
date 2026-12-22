@@ -34,9 +34,21 @@ export function isPlausibleWord(word: OcrWord): boolean {
   return word.confidence >= MINIMUM_WORD_CONFIDENCE && TWO_CHARACTERS_IN_A_ROW.test(word.text);
 }
 
+// Tesseract warns about pictures this small and reads them badly. Smaller regions get white padding on
+// the right and the bottom. The padding does not move any coordinate, and white is the paper colour of
+// the enhanced picture, so it adds no text. The value is a safe guess: the warning could not be
+// reproduced on demand, so it is not measured against tesseract's exact limit.
+export const MINIMUM_OCR_SIDE_PIXELS = 32;
+
+const WHITE_PADDING = { r: 255, g: 255, b: 255 };
+
 // Cuts one region out of the enhanced picture and enlarges it. Only the region is sent to OCR,
 // so the time grows with the size of the faint areas, not with the whole screenshot.
 async function encodeRegionForOcr(enhancedImage: RgbImage, region: Rect): Promise<Buffer> {
+  const upscaledWidth = rectWidth(region) * OCR_UPSCALE_FACTOR;
+  const upscaledHeight = rectHeight(region) * OCR_UPSCALE_FACTOR;
+  const paddedWidth = Math.max(upscaledWidth, MINIMUM_OCR_SIDE_PIXELS);
+  const paddedHeight = Math.max(upscaledHeight, MINIMUM_OCR_SIDE_PIXELS);
   return sharp(enhancedImage.pixels, {
     raw: { width: enhancedImage.width, height: enhancedImage.height, channels: BYTES_PER_PIXEL },
   })
@@ -46,9 +58,11 @@ async function encodeRegionForOcr(enhancedImage: RgbImage, region: Rect): Promis
       width: rectWidth(region),
       height: rectHeight(region),
     })
-    .resize({
-      width: rectWidth(region) * OCR_UPSCALE_FACTOR,
-      height: rectHeight(region) * OCR_UPSCALE_FACTOR,
+    .resize({ width: upscaledWidth, height: upscaledHeight })
+    .extend({
+      right: paddedWidth - upscaledWidth,
+      bottom: paddedHeight - upscaledHeight,
+      background: WHITE_PADDING,
     })
     .withMetadata({ density: OCR_DENSITY_DPI })
     .png()
