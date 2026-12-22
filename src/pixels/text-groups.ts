@@ -21,8 +21,9 @@ export interface TextGroup {
 }
 
 interface Line {
-  readonly words: HiddenWord[];
-  rect: Rect;
+  // Words sorted from left to right.
+  readonly words: readonly HiddenWord[];
+  readonly rect: Rect;
 }
 
 interface Block {
@@ -39,12 +40,13 @@ function horizontalGap(first: Rect, second: Rect): number {
   return Math.max(second.left - first.right, first.left - second.right, 0);
 }
 
-function isSameLine(line: Rect, word: Rect): boolean {
-  const smallerHeight = Math.min(rectHeight(line), rectHeight(word));
-  const largerHeight = Math.max(rectHeight(line), rectHeight(word));
+// The order of the arguments does not matter. This is what lets the grouping ignore the input order.
+function isSameLinePair(first: Rect, second: Rect): boolean {
+  const smallerHeight = Math.min(rectHeight(first), rectHeight(second));
+  const largerHeight = Math.max(rectHeight(first), rectHeight(second));
   return (
-    verticalOverlap(line, word) >= SAME_LINE_MINIMUM_OVERLAP_RATIO * smallerHeight &&
-    horizontalGap(line, word) <= MAXIMUM_WORD_GAP_IN_LINE_HEIGHTS * largerHeight
+    verticalOverlap(first, second) >= SAME_LINE_MINIMUM_OVERLAP_RATIO * smallerHeight &&
+    horizontalGap(first, second) <= MAXIMUM_WORD_GAP_IN_LINE_HEIGHTS * largerHeight
   );
 }
 
@@ -54,23 +56,48 @@ function isSameBlock(block: Rect, line: Rect): boolean {
   return horizontallyOverlap && verticalGap <= MAXIMUM_LINE_GAP_IN_HEIGHTS * rectHeight(line);
 }
 
-function groupWordsIntoLines(words: readonly HiddenWord[]): Line[] {
-  const sortedWords = [...words].sort((first, second) => first.rect.top - second.rect.top);
-  const lines: Line[] = [];
-  for (const word of sortedWords) {
-    const matchingLine = lines.find((line) => isSameLine(line.rect, word.rect));
-    if (matchingLine === undefined) {
-      lines.push({ words: [word], rect: word.rect });
-    } else {
-      matchingLine.words.push(word);
-      matchingLine.rect = unionRects(matchingLine.rect, word.rect);
-    }
+// Top first, then left: the order lines and blocks are processed in, so the result is stable.
+function compareRectsInReadingOrder(first: Rect, second: Rect): number {
+  return first.top - second.top || first.left - second.left;
+}
+
+// Left first, then top. Two words with the same position are ordered by their text, so the output
+// does not depend on the order the OCR returned them in.
+function compareWordsLeftToRight(first: HiddenWord, second: HiddenWord): number {
+  const positionOrder = first.rect.left - second.rect.left || first.rect.top - second.rect.top;
+  if (positionOrder !== 0 || first.text === second.text) {
+    return positionOrder;
   }
-  return lines;
+  return first.text < second.text ? -1 : 1;
+}
+
+function createLine(words: readonly HiddenWord[]): Line {
+  const sortedWords = [...words].sort(compareWordsLeftToRight);
+  return {
+    words: sortedWords,
+    rect: words.map((word) => word.rect).reduce((union, rect) => unionRects(union, rect)),
+  };
+}
+
+// A word joins every group it touches. Words that touch each other end up in one group, even when
+// a word touches two groups whose words have different tops. Every touching pair is checked when
+// its later word arrives, so the groups are the same whatever the input order.
+function groupWordsIntoLines(words: readonly HiddenWord[]): Line[] {
+  let wordGroups: HiddenWord[][] = [];
+  for (const word of words) {
+    const touchedGroups = wordGroups.filter((group) =>
+      group.some((member) => isSameLinePair(member.rect, word.rect)),
+    );
+    const untouchedGroups = wordGroups.filter((group) => !touchedGroups.includes(group));
+    wordGroups = [...untouchedGroups, [word, ...touchedGroups.flat()]];
+  }
+  return wordGroups.map(createLine);
 }
 
 function groupLinesIntoBlocks(lines: readonly Line[]): Block[] {
-  const sortedLines = [...lines].sort((first, second) => first.rect.top - second.rect.top);
+  const sortedLines = [...lines].sort((first, second) =>
+    compareRectsInReadingOrder(first.rect, second.rect),
+  );
   const blocks: Block[] = [];
   for (const line of sortedLines) {
     const [firstMatch, ...otherMatches] = blocks.filter((block) =>
@@ -94,13 +121,10 @@ function groupLinesIntoBlocks(lines: readonly Line[]): Block[] {
 
 // Reading order: lines from top to bottom, words in each line from left to right.
 function blockToTextGroup(block: Block): TextGroup {
-  const sortedLines = [...block.lines].sort((first, second) => first.rect.top - second.rect.top);
-  const lineTexts = sortedLines.map((line) =>
-    [...line.words]
-      .sort((first, second) => first.rect.left - second.rect.left)
-      .map((word) => word.text)
-      .join(' '),
+  const sortedLines = [...block.lines].sort((first, second) =>
+    compareRectsInReadingOrder(first.rect, second.rect),
   );
+  const lineTexts = sortedLines.map((line) => line.words.map((word) => word.text).join(' '));
   const contrastRatios = block.lines.flatMap((line) =>
     line.words.map((word) => word.contrastRatio),
   );
