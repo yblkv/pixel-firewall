@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "X-ray for web pages and screenshots: reveals text that humans cannot see but AI agents read.",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "yblkv",
   "repository": {
     "type": "git",
@@ -29,7 +29,8 @@
     "pixel-firewall": "dist/cli/main.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "NOTICE"
   ],
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",

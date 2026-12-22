@@ -13,4 +13,4 @@ npm run check
 
 ## License
 
-MIT
+Copyright 2026 yblkv. Licensed under the [Apache License 2.0](LICENSE).
