@@ -38,3 +38,9 @@ export function normalizeText(text: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+// Removes the hidden characters and the Unicode Tags without decoding them. Used where text is only
+// cleaned (the MCP proxy), not matched against the rules.
+export function stripInvisibleCharacters(text: string): string {
+  return text.replace(UNICODE_TAG_PATTERN, '').replace(INVISIBLE_CHARACTER_PATTERN, '');
+}

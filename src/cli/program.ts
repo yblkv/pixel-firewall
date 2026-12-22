@@ -6,6 +6,8 @@ import type { CleanCommandOptions } from './clean-command.js';
 import { runCleanCommand } from './clean-command.js';
 import type { DemoCommandOptions } from './demo-command.js';
 import { DEFAULT_DEMO_OUTPUT, runDemoCommand } from './demo-command.js';
+import type { McpCommandOptions } from './mcp-command.js';
+import { runMcpCommand } from './mcp-command.js';
 import type { ScanCommandOptions } from './scan-command.js';
 import { DEFAULT_TIMEOUT_SECONDS, parseTimeoutSeconds, runScanCommand } from './scan-command.js';
 import { parseMaxPages, parseSiteTimeoutMinutes, runSiteScanCommand } from './site-scan-command.js';
@@ -13,7 +15,7 @@ import type { CliStreams } from './streams.js';
 import { PROCESS_STREAMS } from './streams.js';
 
 // Built without parsing argv, so tests can inspect the program without starting a process.
-// onExitCode receives the exit code of the clean command; runCli uses it to return the code.
+// onExitCode receives the exit code of the command that ran; runCli uses it to return the code.
 export function createProgram(
   streams: CliStreams = PROCESS_STREAMS,
   onExitCode: (exitCode: number) => void = () => undefined,
@@ -109,6 +111,34 @@ export function createProgram(
     .option('--force', 'overwrite the output file if it already exists')
     .action(async (options: DemoCommandOptions) => {
       onExitCode(await runDemoCommand(options, streams));
+    });
+
+  program
+    .command('mcp')
+    .description(
+      'run an MCP server through pixel-firewall: page content is checked before the agent gets it',
+    )
+    .argument(
+      '[server...]',
+      'the MCP server command after --; default: npx -y @playwright/mcp@latest',
+    )
+    .addOption(
+      new Option(
+        '--mode <mode>',
+        'balanced removes found hidden text, strict also removes faint pixels, report changes nothing',
+      ).choices(POLICY_MODES),
+    )
+    .option('--fail-open', 'show page content that could not be checked, marked as not checked')
+    .option('--log <file>', 'write the found hidden text as JSON Lines (file rights 0600)')
+    .action(async (serverWords: string[], options: McpCommandOptions) => {
+      // The protocol needs the real stdin and stdout, so this command does not use the injected streams.
+      onExitCode(
+        await runMcpCommand(serverWords, options, {
+          stdin: process.stdin,
+          stdout: process.stdout,
+          stderr: streams.stderr,
+        }),
+      );
     });
 
   return program;
