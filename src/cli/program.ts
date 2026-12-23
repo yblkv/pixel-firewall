@@ -6,6 +6,7 @@ import type { CleanCommandOptions } from './clean-command.js';
 import { runCleanCommand } from './clean-command.js';
 import type { DemoCommandOptions } from './demo-command.js';
 import { DEFAULT_DEMO_OUTPUT, runDemoCommand } from './demo-command.js';
+import { runUntilInterrupted } from './interrupt.js';
 import type { McpCommandOptions } from './mcp-command.js';
 import { runMcpCommand } from './mcp-command.js';
 import type { ScanCommandOptions } from './scan-command.js';
@@ -100,7 +101,7 @@ export function createProgram(
       onExitCode(
         options.site === true
           ? await runSiteScanCommand(target, options, streams)
-          : await runScanCommand(target, options, streams),
+          : await runUntilInterrupted(streams, () => runScanCommand(target, options, streams)),
       );
     });
 
@@ -110,7 +111,7 @@ export function createProgram(
     .option('-o, --output <file>', 'GIF file to write', DEFAULT_DEMO_OUTPUT)
     .option('--force', 'overwrite the output file if it already exists')
     .action(async (options: DemoCommandOptions) => {
-      onExitCode(await runDemoCommand(options, streams));
+      onExitCode(await runUntilInterrupted(streams, () => runDemoCommand(options, streams)));
     });
 
   program

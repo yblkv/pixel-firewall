@@ -250,7 +250,7 @@ async function checkPage(browser: Browser, settings: CheckSettings): Promise<voi
 async function checkWithBrowser(
   settings: CheckSettings,
   callerBrowser: Browser | undefined,
-  launch: () => Promise<Browser>,
+  launch: (signal: AbortSignal) => Promise<Browser>,
 ): Promise<void> {
   // The check is raced against the time limit as a whole. Some calls inside it do not take the limit, and a
   // page that hangs its own browser would keep them waiting forever.
@@ -258,14 +258,20 @@ async function checkWithBrowser(
     await settings.limit.race(checkPage(callerBrowser, settings));
     return;
   }
-  const launching = launch();
+  const launchController = new AbortController();
+  const launching = launch(launchController.signal);
   let browser: Browser;
   try {
     browser = await settings.limit.race(launching);
   } catch (error) {
-    // The browser may still start after the time limit. It is closed as soon as it is ready, so no
-    // Chrome process is left behind. A failed start has nothing to close.
-    launching.then((lateBrowser) => closeBrowser(lateBrowser)).catch(() => undefined);
+    // The time limit came during the start. The start is stopped and its processes are killed before this
+    // returns, so no Chrome of this check is left running after the check has ended. The wait is short:
+    // launch stops itself, and a start that ignores the signal is not waited for longer than the cleanup limit.
+    launchController.abort();
+    await settleWithin(
+      launching.then((lateBrowser) => closeBrowser(lateBrowser)),
+      CLEANUP_MILLISECONDS,
+    );
     throw error;
   }
   try {

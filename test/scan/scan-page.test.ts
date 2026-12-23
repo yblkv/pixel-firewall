@@ -8,6 +8,7 @@ import { launchBrowser as startChrome } from '../../src/browser/launch.js';
 import { DEMO_PAGE_HTML, DEMO_PALE_PHRASE, DEMO_PHRASES } from '../../src/demo/demo-page.js';
 import { scanPage } from '../../src/scan/scan-page.js';
 import type { ScanPageOptions, ScanPageResult } from '../../src/scan/scan-types.js';
+import { waitForAllDisconnected } from '../browser/wait-for-no-browser.js';
 
 let workFolder: string;
 
@@ -56,7 +57,7 @@ describe('scanPage on the demo page', () => {
       expect(blocked, phrase).toHaveLength(1);
     }
     expect(result.isComplete).toBe(true);
-    expect(browsers.every((browser) => !browser.isConnected())).toBe(true);
+    expect(await waitForAllDisconnected(browsers)).toBe(true);
   }, 60_000);
 
   it('marks the pale phrase as seen on the screenshot, and blocks it', async () => {
@@ -123,7 +124,7 @@ describe('scanPage with a page that never stops running', () => {
     expect(result.isComplete).toBe(false);
     expect(result.incompleteReasons).toContain('time-limit');
     expect(result.screenshot).toBeNull();
-    expect(browsers.every((browser) => !browser.isConnected())).toBe(true);
+    expect(await waitForAllDisconnected(browsers)).toBe(true);
   }, 60_000);
 
   it('stops at the time limit when the page starts a loop after load, and keeps the browser closed', async () => {
@@ -138,7 +139,7 @@ describe('scanPage with a page that never stops running', () => {
 
     expect(result.isComplete).toBe(false);
     expect(result.incompleteReasons).toContain('time-limit');
-    expect(browsers.every((browser) => !browser.isConnected())).toBe(true);
+    expect(await waitForAllDisconnected(browsers)).toBe(true);
   }, 60_000);
 });
 

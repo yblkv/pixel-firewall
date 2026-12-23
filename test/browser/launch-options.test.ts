@@ -1,6 +1,6 @@
-import { chromium } from 'playwright-core';
+import { type Browser, chromium } from 'playwright-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { launchBrowser } from '../../src/browser/launch.js';
+import { closeBrowser, launchBrowser } from '../../src/browser/launch.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -55,5 +55,39 @@ describe('launchBrowser', () => {
     expect(await launchErrorMessage()).toBe(
       'A browser is installed but did not start: Target closed',
     );
+  });
+
+  // Chrome sometimes dies while it starts. The same channel is tried once more, with a new marker. The second
+  // start is replaced by a stand-in browser: a real Chrome can die again under load, and this test checks the retry.
+  it('tries an installed browser again, with a new marker, when it dies while it starts', async () => {
+    const standInBrowser = {
+      isConnected: () => true,
+      close: async () => undefined,
+    } as unknown as Browser;
+    const launchSpy = vi
+      .spyOn(chromium, 'launch')
+      .mockRejectedValueOnce(new Error('Target page, context or browser has been closed'))
+      .mockResolvedValueOnce(standInBrowser);
+
+    const browser = await launchBrowser();
+    expect(browser).toBe(standInBrowser);
+    const [firstCall, secondCall] = launchSpy.mock.calls;
+    expect(firstCall?.[0]?.channel).toBe('chrome');
+    expect(secondCall?.[0]?.channel).toBe('chrome');
+    expect(firstCall?.[0]?.args?.[0]).not.toBe(secondCall?.[0]?.args?.[0]);
+    await closeBrowser(browser);
+  });
+
+  // The installed browser dies on both tries. The error still names the installed browser and its real cause.
+  it('gives the same clear error when the installed browser dies on both tries', async () => {
+    const launchSpy = vi
+      .spyOn(chromium, 'launch')
+      .mockRejectedValue(new Error('Target page, context or browser has been closed'));
+
+    expect(await launchErrorMessage()).toBe(
+      'A browser is installed but did not start: Target page, context or browser has been closed',
+    );
+    const chromeCalls = launchSpy.mock.calls.filter(([options]) => options?.channel === 'chrome');
+    expect(chromeCalls.length).toBe(2);
   });
 });

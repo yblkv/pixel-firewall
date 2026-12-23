@@ -27,11 +27,12 @@ export interface ScanFinding extends ReviewedFinding {
 export interface ScanPageOptions {
   // Default: 'balanced', the same as for clean.
   readonly mode?: PolicyMode;
-  // One limit for the whole check, including the browser start and the closing. Default: 60 seconds.
+  // One limit for the whole check, including the browser start and the closing. Default: 90 seconds.
   readonly timeoutMilliseconds?: number;
-  // Starts the browser. Tests replace it to check that the browser is always closed. Default: the
+  // Starts the browser. The signal is aborted when the time limit comes during the start; the start must then
+  // stop and kill its own browser. Tests replace it to check that the browser is always closed. Default: the
   // project's launchBrowser().
-  readonly launchBrowser?: () => Promise<Browser>;
+  readonly launchBrowser?: (signal: AbortSignal) => Promise<Browser>;
   // A browser started by the caller, for example to check many pages with one browser. It is used for
   // this check and is NOT closed here. The browser context of the check is always closed.
   readonly browser?: Browser;

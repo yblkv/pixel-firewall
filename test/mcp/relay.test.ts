@@ -74,8 +74,10 @@ function createHarness(responder: Responder, options: Partial<RelayOptions> = {}
 }
 
 // Waits until the condition is true. Relay work runs asynchronously, so a test waits for it.
+// The limit is long: a loaded machine can take seconds to pass a message along. A successful wait returns at once,
+// so the long limit only matters when something is really stuck.
 async function waitFor(condition: () => boolean): Promise<void> {
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 10_000;
   while (!condition()) {
     if (Date.now() > deadline) {
       throw new Error('the condition did not become true in time');

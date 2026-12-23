@@ -1,4 +1,5 @@
 import { InvalidArgumentError } from 'commander';
+import { killAllBrowsers } from '../browser/launch.js';
 import { messageOf } from '../pixels/errors.js';
 import { formatSiteHuman } from '../report/format-site-human.js';
 import { formatSiteJson } from '../report/format-site-json.js';
@@ -39,13 +40,14 @@ export function parseSiteTimeoutMinutes(value: string): number {
   return minutes;
 }
 
-// Ctrl+C stops the crawl and still prints the report of what was checked. A second Ctrl+C exits at once,
-// for the case when the report itself takes too long.
+// Ctrl+C stops the crawl and still prints the report of what was checked. A second Ctrl+C closes the browsers
+// and exits at once, for the case when the report itself takes too long.
 function watchInterrupts(interruption: AbortController, streams: CliStreams): () => void {
   const onInterrupt = (): void => {
     if (interruption.signal.aborted) {
       streams.stderr.write('pixel-firewall: exiting at once.\n');
-      process.exit(EXIT_CODE_ERROR);
+      void killAllBrowsers().finally(() => process.exit(EXIT_CODE_ERROR));
+      return;
     }
     streams.stderr.write(
       'pixel-firewall: stopping. The report will show what was checked. Press Ctrl+C again to exit at once.\n',
