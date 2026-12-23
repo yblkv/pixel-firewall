@@ -51,11 +51,11 @@ If a page cannot be checked, the agent gets an error instead of the page.
 <details>
 <summary>Options and custom browser settings</summary>
 
-| Option              | Description                                                       |
-| ------------------- | ----------------------------------------------------------------- |
-| `--mode <mode>`     | `balanced` (default), `strict` or `report`                        |
-| `--fail-open`       | Pass on content that could not be checked, marked as not checked  |
-| `--log <file>`      | Write the hidden text that was found as JSON Lines                |
+| Option          | Description                                                      |
+| --------------- | ---------------------------------------------------------------- |
+| `--mode <mode>` | `balanced` (default), `strict` or `report`                       |
+| `--fail-open`   | Pass on content that could not be checked, marked as not checked |
+| `--log <file>`  | Write the hidden text that was found as JSON Lines               |
 
 To pass your own options to the browser server, write its command after `--`:
 
