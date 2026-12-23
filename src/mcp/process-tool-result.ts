@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import type { PolicyMode } from '../core/policy.js';
+import type { ProbeRequest } from '../dom/paint/probe-types.js';
 import { stripInvisibleCharacters } from '../injection/normalize.js';
 import type { OcrEngine } from '../pixels/ocr-engine.js';
 import { CheckFailure } from './check-failure.js';
@@ -13,7 +14,14 @@ import {
 } from './clean-files.js';
 import { candidatePathsOf, serverFileReferencesIn } from './file-references.js';
 import { type FileScope, INPUT_FILE_TOOL_NAMES } from './file-scope.js';
-import { isModalStateResult, type OpenDialog, openDialogsOf, readPageCheck } from './page-check.js';
+import {
+  collectedFramesOf,
+  isModalStateResult,
+  type OpenDialog,
+  openDialogsOf,
+  readPageCheck,
+  readPixelProbe,
+} from './page-check.js';
 import type { PageFindings } from './page-findings.js';
 import { hasLeftoverText, redactPhrases } from './redact-text.js';
 import { allText, type ToolResult, textOfPart } from './tool-result.js';
@@ -52,6 +60,8 @@ export interface ProcessingContext {
   readonly lastFindings: PageFindings | null;
   // Runs the collection code on the server and returns its answer.
   readonly runCollection: () => Promise<ToolResult>;
+  // Takes the pictures of the texts on the server, hiding them pass by pass (see buildProbeCode).
+  readonly runPixelProbe: (request: ProbeRequest) => Promise<ToolResult>;
   readonly getOcrEngine: () => OcrEngine;
 }
 
@@ -202,6 +212,11 @@ async function cleanEverything(
   if (withheldFrameCount > 0) {
     noteLines.push(`pixel-firewall: withheld ${withheldFrameCount} frame content (not checked).`);
   }
+  if (findings !== null && findings.movingTextCount > 0) {
+    noteLines.push(
+      `pixel-firewall: ${findings.movingTextCount} text(s) could not be checked against the picture.`,
+    );
+  }
   const content =
     noteLines.length > 0
       ? [...cleaned.result.content, noteText(noteLines)]
@@ -347,7 +362,11 @@ export async function processToolResult(
     if (!(await context.isCheckAvailable())) {
       return uncheckedOutcome(result, context, []);
     }
-    const check = readPageCheck(await context.runCollection(), context.mode);
+    const check = await readPageCheck(await context.runCollection(), context.mode, {
+      reach: 'no-scroll',
+      probe: async (request) => readPixelProbe(await context.runPixelProbe(request)),
+      collect: async () => collectedFramesOf(await context.runCollection()),
+    });
     if (check.kind === 'dialog') {
       return dialogOutcome(result, check.dialogs, context);
     }

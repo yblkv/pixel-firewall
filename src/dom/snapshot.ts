@@ -33,10 +33,19 @@ export interface PageElement {
   readonly position: string;
   readonly overflowX: string;
   readonly overflowY: string;
+  // How a cut line of text is marked at the edge of its box: 'ellipsis' shows "…", 'clip' shows nothing.
+  readonly textOverflow: string;
+  // Whether the text may wrap onto a new line: 'nowrap' and 'pre' do not.
+  readonly whiteSpace: string;
   readonly direction: string;
   readonly transform: string;
   readonly perspective: string;
   readonly filter: string;
+  // A mask, a blend mode and a backdrop filter change what is painted under the element. A text under them is
+  // judged by its screenshot (see analyze-frame.ts), because the page style cannot tell what the reader sees.
+  readonly maskImage: string;
+  readonly mixBlendMode: string;
+  readonly backdropFilter: string;
   readonly contain: string;
   readonly willChange: string;
   readonly clip: string;
@@ -47,6 +56,7 @@ export interface PageElement {
   readonly fontSizePx: number;
   // The background color as RGBA. Null when the browser's color could not be read.
   readonly backgroundColor: PageColor | null;
+  // True when a background image paints a large area. A small no-repeat icon does not count (see collector.ts).
   readonly hasBackgroundImage: boolean;
   readonly isBackgroundClippedToText: boolean;
   // The color text is painted with (-webkit-text-fill-color), as RGBA. Null when it cannot be read.

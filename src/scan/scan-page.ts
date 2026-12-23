@@ -124,6 +124,12 @@ async function readDomFindings(
   if (domResult.skippedFrames.length > 0) {
     markIncomplete(state, 'skipped-frames');
   }
+  if (domResult.movingTextCount > 0) {
+    // Not a verdict on the page: these texts changed while they were read, and no command among them was found.
+    state.warnings.push(
+      `${domResult.movingTextCount} moving text(s) could not be checked against the picture.`,
+    );
+  }
 
   const verification = await verifyBlockedDomFindings(context, page, decidedFindings, limit);
   state.domFindings = [...verification.findings];

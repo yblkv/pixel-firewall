@@ -12,13 +12,14 @@ import {
   isJSONRPCResponse,
 } from '@modelcontextprotocol/server';
 import type { PolicyMode } from '../core/policy.js';
+import type { ProbeRequest } from '../dom/paint/probe-types.js';
 import type { OcrEngine } from '../pixels/ocr-engine.js';
 import { createOcrEngine } from '../pixels/ocr-engine.js';
 import { CheckFailure } from './check-failure.js';
 import { callWorkspaceOf, type FileScope, outputDirectoriesOf, rootPathsOf } from './file-scope.js';
 import { idKeyOf, isTooDeep, refusedResponse } from './json-rpc.js';
 import type { ProxyLog } from './log.js';
-import { buildCollectionCode } from './page-check.js';
+import { buildCollectionCode, buildProbeCode } from './page-check.js';
 import type { PageFindings } from './page-findings.js';
 import type { ProcessingContext, ProcessingOutcome } from './process-tool-result.js';
 import { processToolResult } from './process-tool-result.js';
@@ -354,6 +355,7 @@ export class ProxyRelay {
       fileScope: this.fileScopeOf(toolArguments, startedAtMilliseconds),
       lastFindings: this.lastFindings,
       runCollection: () => this.runCollection(),
+      runPixelProbe: (boxes) => this.runPixelProbe(boxes),
       getOcrEngine: () => this.getOcrEngine(),
     };
     const outcome = await this.processSafely(toolResult, context);
@@ -430,10 +432,19 @@ export class ProxyRelay {
   }
 
   // The page check: the same collector as scanDom, run by the server's code tool.
-  private async runCollection(): Promise<ToolResult> {
+  private runCollection(): Promise<ToolResult> {
+    return this.runPageCode(buildCollectionCode());
+  }
+
+  // The pictures of pending texts, taken on the server while the texts are hidden pass by pass.
+  private runPixelProbe(request: ProbeRequest): Promise<ToolResult> {
+    return this.runPageCode(buildProbeCode(request));
+  }
+
+  private async runPageCode(code: string): Promise<ToolResult> {
     const value = await this.callOwnRequest(
       'tools/call',
-      { name: COLLECTION_TOOL_NAME, arguments: { code: buildCollectionCode() } },
+      { name: COLLECTION_TOOL_NAME, arguments: { code } },
       this.options.checkTimeoutMilliseconds,
       CHECK_TIMEOUT_MESSAGE,
     );

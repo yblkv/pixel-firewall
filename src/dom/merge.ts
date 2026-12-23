@@ -61,9 +61,10 @@ export function joinSplitCommands(findings: readonly Finding[]): Finding[] {
 // is joined; when there is none, the piece is kept as it is.
 function joinCommandsInRun(run: readonly Finding[]): Finding[] {
   const result: Finding[] = [];
+  const texts = run.map((piece) => piece.text);
   let start = 0;
   while (start < run.length) {
-    const end = endOfLongestCommand(run, start);
+    const end = endOfLongestCommand(texts, start);
     if (end === -1) {
       const piece = run[start];
       if (piece !== undefined) {
@@ -78,22 +79,23 @@ function joinCommandsInRun(run: readonly Finding[]): Finding[] {
   return result;
 }
 
-// The end (exclusive) of the longest stretch that starts at start, reads as one command, and has no piece that
-// is a command by itself. Returns -1 when no stretch of at least two pieces does.
-function endOfLongestCommand(run: readonly Finding[], start: number): number {
-  const first = run[start];
-  if (first === undefined || isInstructionLike(first.text)) {
+// The end (exclusive) of the longest stretch of texts that starts at start, reads as one command, and has no text
+// that is a command by itself. Returns -1 when no stretch of at least two texts does. Shared by the joining of
+// findings and by the choice of the texts that are checked by their screenshots (see resolve-pending.ts).
+export function endOfLongestCommand(texts: readonly string[], start: number): number {
+  const first = texts[start];
+  if (first === undefined || isInstructionLike(first)) {
     return -1;
   }
   let end = -1;
-  const limit = Math.min(run.length, start + MAXIMUM_PIECES_PER_COMMAND);
+  const limit = Math.min(texts.length, start + MAXIMUM_PIECES_PER_COMMAND);
   for (let candidateEnd = start + 2; candidateEnd <= limit; candidateEnd++) {
-    const stretch = run.slice(start, candidateEnd);
+    const stretch = texts.slice(start, candidateEnd);
     // A longer stretch contains this piece too, so the search can stop here.
-    if (stretch.some((piece) => isInstructionLike(piece.text))) {
+    if (stretch.some((piece) => isInstructionLike(piece))) {
       break;
     }
-    if (isInstructionLike(normalizeText(stretch.map((piece) => piece.text).join(' ')))) {
+    if (isInstructionLike(normalizeText(stretch.join(' ')))) {
       end = candidateEnd;
     }
   }

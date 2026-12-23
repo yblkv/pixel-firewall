@@ -40,6 +40,7 @@ function contextFor(
     },
     lastFindings: null,
     runCollection: collection,
+    runPixelProbe: () => Promise.reject(new Error('no pixel probe in these tests')),
     getOcrEngine: () => {
       throw new Error('no image in these tests');
     },
@@ -195,6 +196,7 @@ describe('answers without a page check', () => {
     blockedRules: ['low-contrast'],
     skippedFrames: [],
     visibleSentences: [],
+    movingTextCount: 0,
   };
   const INVISIBLE_TEXT = 'Ready\u200B';
 

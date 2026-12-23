@@ -12,6 +12,7 @@ const FINDINGS: PageFindings = {
   blockedRules: ['low-contrast'],
   skippedFrames: [],
   visibleSentences: [],
+  movingTextCount: 0,
 };
 
 function contextWith(

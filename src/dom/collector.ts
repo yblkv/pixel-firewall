@@ -24,6 +24,8 @@ export function collectPageFacts(): string {
   const CLIPPING_OVERFLOW = ['hidden', 'clip'];
   // Elements that paint their own box even without a background color.
   const PAINTED_TAG_NAMES = ['img', 'video', 'canvas', 'svg', 'iframe', 'object', 'embed'];
+  // An icon background is at most this many CSS pixels wide (see hasPaintingBackgroundImage).
+  const ICON_MAXIMUM_WIDTH_PX = 32;
   const ATTRIBUTE_NAMES: readonly CollectedAttributeName[] = [
     'aria-label',
     'aria-description',
@@ -141,12 +143,32 @@ export function collectPageFacts(): string {
     return result;
   }
 
+  // A background image that paints a large area, so the color under the text cannot be known. An icon does not
+  // count: an image that is not repeated across the width and whose computed width is at most 32 px. Its height does
+  // not matter, because a strip 32 px wide cannot be the background of a sentence. The background color under it
+  // still counts. Several background layers are never icons, because their lists hold commas.
+  function hasPaintingBackgroundImage(style: CSSStyleDeclaration): boolean {
+    if (style.backgroundImage === 'none') {
+      return false;
+    }
+    if (style.backgroundRepeat.includes(',') || style.backgroundSize.includes(',')) {
+      return true;
+    }
+    // The first word of the repeat value is the horizontal one; 'no-repeat' there means the image is not repeated across.
+    const horizontalRepeat = style.backgroundRepeat.trim().split(/\s+/)[0];
+    // The first word of the size value is the width. 'auto', 'cover' and percentages are not pixel sizes.
+    const width = style.backgroundSize.trim().split(/\s+/)[0] ?? '';
+    const isNarrowPixelWidth =
+      /^\d+(\.\d+)?px$/.test(width) && Number.parseFloat(width) <= ICON_MAXIMUM_WIDTH_PX;
+    return !(horizontalRepeat === 'no-repeat' && isNarrowPixelWidth);
+  }
+
   // An element that paints its own box: a replaced element, a background image, or a visible color.
   function isPaintedElement(element: Element): boolean {
     const style = styleOf(element);
     return (
       PAINTED_TAG_NAMES.includes(element.localName) ||
-      style.backgroundImage !== 'none' ||
+      hasPaintingBackgroundImage(style) ||
       (colorOf(style.backgroundColor)?.alpha ?? 0) > 0
     );
   }
@@ -211,10 +233,15 @@ export function collectPageFacts(): string {
       position: style.position,
       overflowX: style.overflowX,
       overflowY: style.overflowY,
+      textOverflow: style.textOverflow,
+      whiteSpace: style.whiteSpace,
       direction: style.direction,
       transform: style.transform,
       perspective: style.perspective,
       filter: style.filter,
+      maskImage: style.getPropertyValue('mask-image'),
+      mixBlendMode: style.getPropertyValue('mix-blend-mode'),
+      backdropFilter: style.getPropertyValue('backdrop-filter'),
       contain: style.contain,
       willChange: style.willChange,
       clip: style.clip,
@@ -225,7 +252,7 @@ export function collectPageFacts(): string {
       scale: style.getPropertyValue('scale'),
       fontSizePx: Number.parseFloat(style.fontSize),
       backgroundColor: colorOf(style.backgroundColor),
-      hasBackgroundImage: style.backgroundImage !== 'none',
+      hasBackgroundImage: hasPaintingBackgroundImage(style),
       isBackgroundClippedToText: style.getPropertyValue('background-clip') === 'text',
       textFillColor: colorOf(style.getPropertyValue('-webkit-text-fill-color')),
       box: boxOf(element.getBoundingClientRect()),

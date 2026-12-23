@@ -7,6 +7,9 @@ import { boxesOverlap } from './box-overlap.js';
 export interface RescanSnapshot {
   readonly findings: readonly { readonly text: string; readonly box: Box | null }[];
   readonly renderedTexts: readonly RenderedText[];
+  // Places where a text could not be judged by its picture (it moved, or the picture failed). Nothing is confirmed
+  // over them: the scan cannot tell what the reader sees there.
+  readonly unverifiedBoxes: readonly Box[];
 }
 
 // The part of the viewport the page showed at the stop.
@@ -43,6 +46,9 @@ export function isConfirmedVisible(
 ): boolean {
   const itemText = normalizeText(item.text);
   if (itemText === '') {
+    return false;
+  }
+  if (rescan.unverifiedBoxes.some((unverified) => boxesOverlap(unverified, item.box))) {
     return false;
   }
   const isStillFlagged = rescan.findings.some(

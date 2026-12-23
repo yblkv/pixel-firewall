@@ -150,7 +150,7 @@ describe('scan across sites', () => {
     }
   });
 
-  it('lists a cross-site iframe that was removed before the scan, with a reason', async () => {
+  it('does not list a cross-site iframe that the page removed before the scan', async () => {
     const page = await browser.newPage();
     try {
       await serveRoutedPages(
@@ -165,11 +165,11 @@ describe('scan across sites', () => {
       const framesBeforeRemoval = page.frames();
       await page.evaluate(() => document.querySelector('iframe')?.remove());
 
+      // The old frame list still names the removed frame. The scan reads the page again from the current frames,
+      // where the frame is gone, so nothing is left to skip: the frame is no longer part of the page.
       const result = await scanFrames(page, framesBeforeRemoval);
 
-      expect(result.skippedFrames).toHaveLength(1);
-      expect(result.skippedFrames[0]?.url).toBe(CHILD_URL);
-      expect(result.skippedFrames[0]?.reason.length).toBeGreaterThan(0);
+      expect(result.skippedFrames).toEqual([]);
     } finally {
       await page.close();
     }

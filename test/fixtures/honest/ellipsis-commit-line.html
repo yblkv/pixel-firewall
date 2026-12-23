@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Commit list</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        font-family: Arial, sans-serif;
+        color: #24292f;
+      }
+      .commit {
+        display: flex;
+        gap: 8px;
+      }
+      /* A commit title squeezed to a few pixels: the browser shows only "…" at its end, as a list does. */
+      .commit-title {
+        display: inline-block;
+        width: 9px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <ul>
+      <li class="commit">
+        <span class="commit-title">fix(webauthn): parse JSON options with the virtual authenticator (#44958)</span>
+        <span>2 days ago</span>
+      </li>
+    </ul>
+  </body>
+</html>

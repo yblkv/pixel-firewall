@@ -9,11 +9,13 @@ const SCREEN_READER_BOX_MAXIMUM_PX = 2;
 // A carousel's viewport is at least this big. Smaller clipping boxes are ordinary layout tricks.
 const CAROUSEL_MINIMUM_WIDTH_PX = 100;
 const CAROUSEL_MINIMUM_HEIGHT_PX = 50;
+// The white-space values that keep a line of text on one line, which the browser needs to cut it with "…".
+const ONE_LINE_WHITE_SPACES: ReadonlySet<string> = new Set(['nowrap', 'pre']);
 
 // A "common UI pattern" is hidden text that the page built on purpose: screen-reader-only text, a skip
 // link, the content of a panel that a control points to, a tab panel, a carousel slide, a faded slide of
-// a slider, or an item of a repeated list inside a carousel-sized clipping box. The caller passes only
-// hidden text.
+// a slider, an item of a repeated list inside a carousel-sized clipping box, or a line cut with "…" at the
+// edge of its box. The caller passes only hidden text.
 export function isCommonUiPattern(
   tree: ElementTree,
   startIndex: number,
@@ -31,7 +33,33 @@ export function isCommonUiPattern(
   if (isFadingSlide(tree, startIndex)) {
     return true;
   }
+  if (isEllipsisTruncation(tree, chain, subject)) {
+    return true;
+  }
   return isRepeatedItemInClipper(tree, chain, subject);
+}
+
+// The line is cut with "…" by the nearest box that clips it sideways: the browser shows the ellipsis there, and
+// the reader sees a cut sentence, not a hidden one. The box must mark the cut with "…", keep the text on one line,
+// have a size of its own, and hold the text vertically. A box of zero width or height is not a pattern.
+function isEllipsisTruncation(
+  tree: ElementTree,
+  chain: readonly number[],
+  subject: Rectangle,
+): boolean {
+  const clipperIndex = chain.find((index) => clipsOverflow(tree.elementAt(index), 'x'));
+  if (clipperIndex === undefined) {
+    return false;
+  }
+  const clipper = tree.elementAt(clipperIndex);
+  if (clipper.textOverflow !== 'ellipsis' || !ONE_LINE_WHITE_SPACES.has(clipper.whiteSpace)) {
+    return false;
+  }
+  const clipBox = paddingBoxOf(clipper);
+  if (clipBox.right - clipBox.left <= 0 || clipBox.bottom - clipBox.top <= 0) {
+    return false;
+  }
+  return subject.top >= clipBox.top && subject.bottom <= clipBox.bottom;
 }
 
 // The element is one of the page's own patterns. The chain is the element and its ancestors.

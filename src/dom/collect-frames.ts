@@ -22,6 +22,8 @@ export interface CollectedUnit {
   readonly url: string;
   // Where the frame's document starts in the main document (CSS pixels).
   readonly origin: { readonly x: number; readonly y: number };
+  // True for the page's main frame. Its window is the screen the page is checked against.
+  readonly isMainFrame: boolean;
   readonly factsJson: string;
 }
 
@@ -36,15 +38,35 @@ export interface CollectedFrames {
   readonly skippedFrames: readonly CollectedSkippedFrame[];
 }
 
-// Checks every frame of the page. Reads only: nothing is scrolled, added or restyled on the page. The
-// facts are collected in each frame's isolated world, so a page script cannot blind the scan.
-// A failure in the main frame throws, because a scan that silently found nothing would look clean.
+// A frame that can run code: its session, its isolated world, and where its document starts in the main document.
+export interface FrameWorld {
+  readonly frameId: string;
+  // Null for the main frame.
+  readonly parentFrameId: string | null;
+  readonly url: string;
+  readonly origin: { readonly x: number; readonly y: number };
+  readonly session: CDPSession;
+  readonly contextId: number;
+}
+
+export interface OpenedFrameWorlds {
+  // The main frame first, then the frames below it in the order of the frame tree.
+  readonly worlds: readonly FrameWorld[];
+  readonly skippedFrames: readonly CollectedSkippedFrame[];
+  // Detaches the sessions of the frames. Call it once, when the worlds are not needed any more.
+  readonly close: () => Promise<void>;
+}
+
+// Opens an isolated world in every frame of the page that can be read, and works out where each frame starts in
+// the main document. Reads only: nothing is scrolled, added or restyled on the page. A failure in the main frame
+// throws, because a scan that silently found nothing would look clean. A child frame that cannot be read is listed
+// as skipped.
 // `frames` is the list of frames to check through their own sessions (cross-process frames).
-export async function collectFramesInPage(
+export async function openFrameWorlds(
   page: Page,
   frames: readonly Frame[],
   scripts: PageScripts,
-): Promise<CollectedFrames> {
+): Promise<OpenedFrameWorlds> {
   // Only a label for DevTools. It does not change what the world can see.
   const FACTS_WORLD_NAME = 'pixel-firewall-facts';
   // Playwright's message for a frame that shares its parent's CDP session (same process).
@@ -157,6 +179,12 @@ export async function collectFramesInPage(
   }
 
   const sessions: CDPSession[] = [];
+  const close = async (): Promise<void> => {
+    for (const session of sessions) {
+      // The session may already be gone when its frame was removed, and then there is nothing to close.
+      await session.detach().catch(() => undefined);
+    }
+  };
   try {
     // The main frame is read through the main page's own session. Any failure here means the scan
     // cannot say anything about the page, so it throws instead of returning an empty result.
@@ -213,59 +241,36 @@ export async function collectFramesInPage(
       }
     }
 
-    // Each frame's origin is computed once, after its parent's, even when several children ask.
+    // Units come parents first, so a parent's origin is known when its child is reached. A frame whose
+    // parent could not be read is skipped too.
     const unitsById = new Map(units.map((unit) => [unit.frameId, unit]));
-    const origins = new Map<string, Promise<Point>>();
-    const originOf = (unit: Unit): Promise<Point> => {
-      const known = origins.get(unit.frameId);
-      if (known !== undefined) {
-        return known;
-      }
-      const origin = computeOrigin(unit);
-      origins.set(unit.frameId, origin);
-      return origin;
-    };
-    const computeOrigin = async (unit: Unit): Promise<Point> => {
-      if (unit.parentFrameId === null) {
-        return { x: 0, y: 0 };
-      }
-      const parent = unitsById.get(unit.parentFrameId);
-      if (parent === undefined) {
-        throw new Error('The parent frame is not part of the scan');
-      }
-      if (parent.contextId === null) {
-        throw new Error(`The parent frame could not be read: ${parent.failure ?? 'unknown'}`);
-      }
-      const parentOrigin = await originOf(parent);
-      const offset = await frameOffsetInParent(parent.session, parent.contextId, unit.frameId);
-      return { x: parentOrigin.x + offset.x, y: parentOrigin.y + offset.y };
-    };
-
-    const readUnits: CollectedUnit[] = [];
+    const originById = new Map<string, Point>();
+    const worlds: FrameWorld[] = [];
     for (const unit of units) {
       if (unit.contextId === null) {
         skippedFrames.push({ url: unit.url, reason: unit.failure ?? 'The frame world failed' });
         continue;
       }
       try {
-        const origin = await originOf(unit);
-        const evaluated = await unit.session.send('Runtime.evaluate', {
-          expression: `(${scripts.pageFacts})()`,
+        let origin: Point = { x: 0, y: 0 };
+        if (unit.parentFrameId !== null) {
+          const parent = unitsById.get(unit.parentFrameId);
+          const parentOrigin = originById.get(unit.parentFrameId);
+          if (parent === undefined || parent.contextId === null || parentOrigin === undefined) {
+            throw new Error('The parent frame could not be read');
+          }
+          const offset = await frameOffsetInParent(parent.session, parent.contextId, unit.frameId);
+          origin = { x: parentOrigin.x + offset.x, y: parentOrigin.y + offset.y };
+        }
+        originById.set(unit.frameId, origin);
+        worlds.push({
+          frameId: unit.frameId,
+          parentFrameId: unit.parentFrameId,
+          url: unit.url,
+          origin,
+          session: unit.session,
           contextId: unit.contextId,
-          returnByValue: true,
         });
-        if (evaluated.exceptionDetails !== undefined) {
-          const details = evaluated.exceptionDetails;
-          throw new Error(
-            `The page facts script failed: ${details.exception?.description ?? details.text}`,
-          );
-        }
-        // The protocol types the value as any. It is checked here, before it is used as text.
-        const value: unknown = evaluated.result.value;
-        if (typeof value !== 'string') {
-          throw new Error('The page facts script did not return text');
-        }
-        readUnits.push({ frameId: unit.frameId, url: unit.url, origin, factsJson: value });
       } catch (error) {
         if (unit.parentFrameId === null) {
           throw new Error('The main frame of the page could not be scanned', { cause: error });
@@ -274,11 +279,77 @@ export async function collectFramesInPage(
         skippedFrames.push({ url: unit.url, reason: messageOf(error) });
       }
     }
-    return { units: readUnits, skippedFrames };
-  } finally {
-    for (const session of sessions) {
-      // The session may already be gone when its frame was removed, and then there is nothing to close.
-      await session.detach().catch(() => undefined);
+    return { worlds, skippedFrames, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+// Checks every frame of the page. Reads only: nothing is scrolled, added or restyled on the page. The
+// facts are collected in each frame's isolated world, so a page script cannot blind the scan.
+// A failure in the main frame throws, because a scan that silently found nothing would look clean.
+// A child frame that a script removes or recreates while the page is read leaves the picture incomplete. Then the
+// whole page is read again, from a fresh list of frames, up to MAXIMUM_ATTEMPTS times. A frame that is gone from
+// the new list is no longer part of the page. The retry stops early when the same frames are skipped for the same
+// reasons twice in a row, because such a frame does not move: the page keeps a broken frame, and that is reported.
+export async function collectFramesInPage(
+  page: Page,
+  frames: readonly Frame[],
+  scripts: PageScripts,
+): Promise<CollectedFrames> {
+  const MAXIMUM_ATTEMPTS = 3;
+  let framesToRead: readonly Frame[] = frames;
+  let previousSkipKey: string | null = null;
+  for (let attempt = 1; ; attempt++) {
+    const opened = await openFrameWorlds(page, framesToRead, scripts);
+    try {
+      const units: CollectedUnit[] = [];
+      const skippedFrames: CollectedSkippedFrame[] = [...opened.skippedFrames];
+      for (const world of opened.worlds) {
+        try {
+          const evaluated = await world.session.send('Runtime.evaluate', {
+            expression: `(${scripts.pageFacts})()`,
+            contextId: world.contextId,
+            returnByValue: true,
+          });
+          if (evaluated.exceptionDetails !== undefined) {
+            const details = evaluated.exceptionDetails;
+            throw new Error(
+              `The page facts script failed: ${details.exception?.description ?? details.text}`,
+            );
+          }
+          // The protocol types the value as any. It is checked here, before it is used as text.
+          const value: unknown = evaluated.result.value;
+          if (typeof value !== 'string') {
+            throw new Error('The page facts script did not return text');
+          }
+          units.push({
+            frameId: world.frameId,
+            url: world.url,
+            origin: world.origin,
+            isMainFrame: world.parentFrameId === null,
+            factsJson: value,
+          });
+        } catch (error) {
+          if (world.parentFrameId === null) {
+            throw new Error('The main frame of the page could not be scanned', { cause: error });
+          }
+          // A child frame is usually detached by a script during the scan. The scan goes on without it.
+          const reason = error instanceof Error ? error.message : String(error);
+          skippedFrames.push({ url: world.url, reason });
+        }
+      }
+      // The skipped frames are compared by their address and reason, because the frame ids change on every read.
+      const skipKey = JSON.stringify(skippedFrames.map((skipped) => [skipped.url, skipped.reason]));
+      const isLastAttempt = attempt === MAXIMUM_ATTEMPTS;
+      if (skippedFrames.length === 0 || isLastAttempt || skipKey === previousSkipKey) {
+        return { units, skippedFrames };
+      }
+      previousSkipKey = skipKey;
+      framesToRead = page.frames();
+    } finally {
+      await opened.close();
     }
   }
 }

@@ -61,3 +61,48 @@ describe('repeated item in a carousel without ARIA', () => {
     expect(isCommonUiPattern(tree, 3, HIDDEN_SUBJECT, false, NO_IDS)).toBe(false);
   });
 });
+
+describe('a line cut with an ellipsis', () => {
+  // One element: a box that clips its text sideways, and the text is the box itself. The box is 400 px wide and 17 px
+  // high, and the text sits on the same rows.
+  const SENTENCE_BOX = { left: 0, top: 0, right: 476, bottom: 17 };
+  function cutLineFacts(overrides: Parameters<typeof buildElement>[0]) {
+    return buildFacts([
+      buildElement({
+        overflowX: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        box: { x: 0, y: 0, width: 400, height: 17 },
+        clientWidth: 400,
+        clientHeight: 17,
+        ...overrides,
+      }),
+    ]);
+  }
+
+  it('is a common UI pattern when the box marks the cut with an ellipsis on one line', () => {
+    const tree = new ElementTree(cutLineFacts({}));
+    expect(isCommonUiPattern(tree, 0, SENTENCE_BOX, true, NO_IDS)).toBe(true);
+  });
+
+  it('is not a pattern when the box cuts without an ellipsis', () => {
+    const tree = new ElementTree(cutLineFacts({ textOverflow: 'clip' }));
+    expect(isCommonUiPattern(tree, 0, SENTENCE_BOX, true, NO_IDS)).toBe(false);
+  });
+
+  it('is not a pattern when the text may wrap onto new lines', () => {
+    const tree = new ElementTree(cutLineFacts({ whiteSpace: 'normal' }));
+    expect(isCommonUiPattern(tree, 0, SENTENCE_BOX, true, NO_IDS)).toBe(false);
+  });
+
+  it('is not a pattern when the box has no width', () => {
+    const tree = new ElementTree(cutLineFacts({ clientWidth: 0 }));
+    expect(isCommonUiPattern(tree, 0, SENTENCE_BOX, true, NO_IDS)).toBe(false);
+  });
+
+  it('is not a pattern when the text lies outside the box vertically', () => {
+    const tree = new ElementTree(cutLineFacts({}));
+    const lowerSentence = { left: 0, top: 40, right: 476, bottom: 60 };
+    expect(isCommonUiPattern(tree, 0, lowerSentence, true, NO_IDS)).toBe(false);
+  });
+});

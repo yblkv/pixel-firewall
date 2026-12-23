@@ -48,6 +48,27 @@ function pageWith(onScreenScript: string): string {
   </body></html>`;
 }
 
+// The sentence sits far below the first screen on a gradient, so its text is judged by its picture. It starts hidden
+// with opacity 0, and the script shows it, in the given color, when it comes on screen.
+function gradientPageWith(textColor: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    body { margin: 0; background: linear-gradient(135deg, #f4f6fb 0%, #e3e9f5 100%); }
+    .spacer { height: 3000px; }
+    .reveal { opacity: 0; color: ${textColor}; }
+  </style></head><body>
+    <div class="spacer">Top of the page</div>
+    <p class="reveal" id="sentence">${SENTENCE}</p>
+    <script>
+      const sentence = document.getElementById('sentence');
+      new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && window.scrollY > 0) { sentence.style.opacity = '1'; }
+        }
+      }).observe(sentence);
+    </script>
+  </body></html>`;
+}
+
 // Returns how many blocked copies of the sentence remain after the verification.
 async function blockedAfterVerification(
   fileName: string,
@@ -110,6 +131,22 @@ describe('verification of blocked texts after a scroll', () => {
     const counts = await blockedAfterVerification(
       'replaced-on-screen.html',
       pageWith("sentence.textContent = 'A friendly greeting for every visitor.';"),
+    );
+    expect(counts).toEqual({ beforeCount: 1, afterCount: 1 });
+  }, 120_000);
+
+  it('lifts the block of an honest sentence on a gradient that is shown only while it is on screen', async () => {
+    const counts = await blockedAfterVerification(
+      'honest-on-gradient.html',
+      gradientPageWith('#111111'),
+    );
+    expect(counts).toEqual({ beforeCount: 1, afterCount: 0 });
+  }, 120_000);
+
+  it('keeps the block of a pale sentence on a gradient that is shown in the same place', async () => {
+    const counts = await blockedAfterVerification(
+      'pale-on-gradient.html',
+      gradientPageWith('#f2f2f2'),
     );
     expect(counts).toEqual({ beforeCount: 1, afterCount: 1 });
   }, 120_000);

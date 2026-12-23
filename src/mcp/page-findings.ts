@@ -13,6 +13,9 @@ export interface PageFindings {
   // The sentences a person can see on the page. A piece of a response that reads as a command and is not one of
   // these sentences is cut too (see unseen-commands.ts). Only the sentences are kept, not the whole page text.
   readonly visibleSentences: readonly string[];
+  // Texts that could not be checked against the picture (they kept moving, or they are far down a long page). They are
+  // not cut; the note to the agent says how many there are.
+  readonly movingTextCount: number;
 }
 
 // Only the findings the policy blocks are cut. In 'report' mode nothing is blocked, so nothing is cut.
@@ -28,5 +31,6 @@ export function pageFindingsOf(scan: DomScanResult, mode: PolicyMode): PageFindi
     blockedRules: blockedFindings.map((finding) => finding.rule),
     skippedFrames: scan.skippedFrames,
     visibleSentences: visibleSentencesOf(scan.visibleTexts),
+    movingTextCount: scan.movingTextCount,
   };
 }

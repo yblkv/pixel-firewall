@@ -12,6 +12,7 @@ export type DecisionReason =
   | 'hidden-in-pixels'
   | 'invisible-unicode'
   | 'instruction-like'
+  | 'not-visible-text'
   | 'hidden-sentence'
   | 'likely-benign';
 
@@ -50,6 +51,12 @@ export function decide(finding: Finding, mode: PolicyMode): Decision {
   // command.
   if (isInstructionLike(finding.text)) {
     return block('instruction-like');
+  }
+  // A text that adds no visible pixels to the page is hidden by what covers it, or by a filter or a mask, not by its
+  // own style. Only a command is blocked (above); other such text is reported, because a page may stack content on
+  // purpose (a carousel, a dialog).
+  if (finding.rule === 'not-visible') {
+    return report('not-visible-text');
   }
   // Long hidden sentences are hidden content in disguise, unless they are a normal UI pattern (for
   // example a screen-reader-only description).

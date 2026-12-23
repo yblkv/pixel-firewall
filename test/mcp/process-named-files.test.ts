@@ -57,6 +57,7 @@ function contextFor(
     lastFindings: null,
     runCollection: () =>
       Promise.resolve(textResult(runCodeResultText({ units: [], skippedFrames: [] }))),
+    runPixelProbe: () => Promise.reject(new Error('no pixel probe in these tests')),
     getOcrEngine: () => {
       throw new Error('no image in these tests');
     },

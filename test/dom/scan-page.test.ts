@@ -75,7 +75,7 @@ describe('scanDom on a page', () => {
     await expect(scanDom(page)).rejects.toThrow('The main frame of the page could not be scanned');
   });
 
-  it('lists a child frame that went away, with the reason, and still scans the main frame', async () => {
+  it('does not list a child frame that a script removed after the list of frames was taken, and still scans the main frame', async () => {
     const page = await browser.newPage();
     try {
       await page.setContent(`<!doctype html><html><body>
@@ -85,9 +85,10 @@ describe('scanDom on a page', () => {
       const frames = page.frames();
       // Remove the iframe after the list of frames was taken, as a script on the page can do during a scan.
       await page.evaluate(() => document.querySelector('iframe')?.remove());
+      // The scan reads the page again from its current frames, where the removed iframe is gone. The frame is no longer
+      // part of the page, so nothing is skipped, and the main frame is still scanned.
       const result = await scanFrames(page, frames);
-      expect(result.skippedFrames).toHaveLength(1);
-      expect(result.skippedFrames[0]?.reason.length).toBeGreaterThan(0);
+      expect(result.skippedFrames).toEqual([]);
       expect(result.findings.some((finding) => finding.text.includes('Hidden note'))).toBe(true);
     } finally {
       await page.close();

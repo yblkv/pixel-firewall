@@ -2,6 +2,7 @@
 // always matches it.
 export const HIDDEN_TEXT_RULES = [
   'low-contrast',
+  'not-visible',
   'transparent',
   'tiny-font',
   'off-screen',

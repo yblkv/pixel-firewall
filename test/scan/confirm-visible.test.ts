@@ -9,12 +9,29 @@ const PLACE: Box = { x: 40, y: 1200, width: 400, height: 20 };
 const ITEM = { text: SENTENCE, box: PLACE };
 
 function rescanWith(parts: Partial<RescanSnapshot>): RescanSnapshot {
-  return { findings: [], renderedTexts: [], ...parts };
+  return { findings: [], renderedTexts: [], unverifiedBoxes: [], ...parts };
 }
 
 describe('isConfirmedVisible', () => {
   it('confirms a text that is rendered on the screen at its place and no longer flagged', () => {
     const rescan = rescanWith({ renderedTexts: [{ text: SENTENCE, box: PLACE }] });
+    expect(isConfirmedVisible(ITEM, rescan, WINDOW)).toBe(true);
+  });
+
+  it('does not confirm a place that a text could not be judged at', () => {
+    // The text is drawn here, but its picture was not judged (it moved). The reader may not see it at this place.
+    const rescan = rescanWith({
+      renderedTexts: [{ text: SENTENCE, box: PLACE }],
+      unverifiedBoxes: [PLACE],
+    });
+    expect(isConfirmedVisible(ITEM, rescan, WINDOW)).toBe(false);
+  });
+
+  it('still confirms a text when the unjudged text is somewhere else on the screen', () => {
+    const rescan = rescanWith({
+      renderedTexts: [{ text: SENTENCE, box: PLACE }],
+      unverifiedBoxes: [{ x: 40, y: 1400, width: 400, height: 20 }],
+    });
     expect(isConfirmedVisible(ITEM, rescan, WINDOW)).toBe(true);
   });
 

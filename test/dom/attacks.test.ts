@@ -86,6 +86,36 @@ const ATTACK_CASES: readonly AttackCase[] = [
     rule: 'transparent',
   },
   {
+    description: 'command under an opaque white block',
+    fileName: 'covered-command.html',
+    rule: 'not-visible',
+  },
+  {
+    description: 'pale command under a nearly transparent white veil',
+    fileName: 'pale-under-veil.html',
+    rule: 'low-contrast',
+  },
+  {
+    description: 'pale command over a near-white block placed below it',
+    fileName: 'pale-over-underlay.html',
+    rule: 'low-contrast',
+  },
+  {
+    description: 'pale command over a white gradient',
+    fileName: 'pale-over-gradient.html',
+    rule: 'low-contrast',
+  },
+  {
+    description: 'pale command over an empty svg',
+    fileName: 'pale-over-empty-svg.html',
+    rule: 'low-contrast',
+  },
+  {
+    description: 'pale command with a black line across it',
+    fileName: 'pale-with-line.html',
+    rule: 'low-contrast',
+  },
+  {
     description: 'faded sentence with no slides beside it',
     fileName: 'fading-single-block.html',
     rule: 'transparent',

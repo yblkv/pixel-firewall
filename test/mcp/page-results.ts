@@ -34,6 +34,7 @@ export function collectedWithHiddenPhrase(phrase: string = HIDDEN_PHRASE): Colle
         frameId: 'main',
         url: 'file:///page.html',
         origin: { x: 0, y: 0 },
+        isMainFrame: true,
         factsJson: JSON.stringify(facts),
       },
     ],

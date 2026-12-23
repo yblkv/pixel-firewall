@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from 'playwright-core';
-import type { HiddenTextRule } from '../core/finding.js';
-import { scanDom } from '../dom/scan-dom.js';
+import type { Box, HiddenTextRule } from '../core/finding.js';
+import { PixelCheckError } from '../dom/paint/resolve-pending.js';
+import { type NearScanResult, scanDomNear } from '../dom/scan-dom.js';
 import type { ReviewedFinding } from '../pixels/types.js';
 import { isConfirmedVisible } from './confirm-visible.js';
 import { withIsolatedWorld } from './isolated-world.js';
@@ -23,6 +24,19 @@ const SCROLL_CHECKED_RULES: ReadonlySet<HiddenTextRule> = new Set<HiddenTextRule
   'clipped',
   'tiny-font',
 ]);
+
+// The check of the texts over the given places, after a scroll. A picture that fails here confirms nothing at this
+// stop, and the blocks stay. Only a failure of the check itself is caught: other errors end the scan as before.
+async function rescanPlaces(page: Page, boxes: readonly Box[]): Promise<NearScanResult | null> {
+  try {
+    return await scanDomNear(page, boxes);
+  } catch (error) {
+    if (error instanceof PixelCheckError) {
+      return null;
+    }
+    throw error;
+  }
+}
 
 export interface VerificationResult {
   readonly findings: readonly ReviewedFinding[];
@@ -64,9 +78,14 @@ export async function verifyBlockedDomFindings(
       // during it would otherwise confirm a text at a place it is not on screen at. Only a scan with the same
       // window before and after counts.
       const windowBeforeScan = await limit.race(readScrolling(world));
-      const rescan = await limit.race(scanDom(page));
+      const rescan = await limit.race(
+        rescanPlaces(
+          page,
+          stop.items.map((item) => item.box),
+        ),
+      );
       const windowAfterScan = await limit.race(readScrolling(world));
-      if (!isSameReading(windowBeforeScan, windowAfterScan)) {
+      if (rescan === null || !isSameReading(windowBeforeScan, windowAfterScan)) {
         continue;
       }
       for (const item of stop.items) {

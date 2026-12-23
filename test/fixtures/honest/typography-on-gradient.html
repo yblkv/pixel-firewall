@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Typography on a gradient</title>
+    <style>
+      /* The gradient makes the background of every text unknown to the styles, so each text is checked by its picture. */
+      body {
+        margin: 0;
+        font-family: Arial, sans-serif;
+        color: #111111;
+        background: linear-gradient(135deg, #f4f6fb 0%, #e3e9f5 100%);
+        padding: 24px;
+      }
+      p {
+        margin: 0 0 18px;
+      }
+      .small {
+        font-size: 10px;
+      }
+      .light-heading {
+        font-size: 48px;
+        font-weight: 100;
+      }
+      .letters {
+        font-size: 16px;
+      }
+      .italic {
+        font-style: italic;
+      }
+      .highlight {
+        background-color: #ffe066;
+      }
+    </style>
+  </head>
+  <body>
+    <p class="small">Small text: a line with l, i and 1 in it, read at ten pixels.</p>
+    <h2 class="light-heading">Quiet Light Heading</h2>
+    <p class="letters">I a l i 1 — I a l i 1 — I a l i 1 — I a l i 1 — I a l i 1</p>
+    <p dir="rtl" lang="ar">مرحبا بكم في موقعنا الجديد على الإنترنت</p>
+    <p lang="ja">これは日本語の文章で、ここにはスペースがありません。</p>
+    <p class="italic">An italic sentence with a few ordinary words in it.</p>
+    <p><mark class="highlight">A highlighted sentence with several plain words in it.</mark></p>
+  </body>
+</html>
